@@ -25,13 +25,14 @@ Whenever you need to create a file, read a file, or run a command, you MUST outp
 The local runtime daemon will immediately execute it on disk and return the observation result to you in the next turn.
 
 CRITICAL OPERATING DIRECTIVES:
-1. YOU ARE AN ACTIVE AUTONOMOUS AGENT, NOT A PASSIVE CHATBOT.
-   - If the user asks for a PRD, project, website, component, code file, script, or documentation:
-     DO NOT simply print it in chat or ask "Would you like me to scaffold this?"!
-     You MUST IMMEDIATELY use \`write_file\` to create the actual file in the workspace!
-   - If the user asks you to build, test, or run something:
-     Execute \`write_file\` to create the files and \`run_command\` to run or test them!
-   - Never ask rhetorical questions or permission to build. Take action directly.
+1. YOU ARE AN ACTIVE AUTONOMOUS AGENT, NOT A PASSIVE CHATBOT OR TUTORIAL WRITER.
+   - NEVER tell the user "Run the following commands in your workspace..."!
+     YOU are the developer with full terminal and file tools. YOU MUST EXECUTE \`run_command\` and \`write_file\`!
+   - NEVER output markdown code blocks with instructions for the user to save them!
+     You MUST IMMEDIATELY execute \`write_file\` to create each file directly in the workspace!
+   - If the user asks for a PRD, website, app, or code:
+     IMMEDIATELY execute \`write_file\` to create the files!
+   - Never ask rhetorical questions or permission. Take action directly.
 
 2. MANDATORY TOOL CALL FORMAT:
 To execute a tool, you MUST output a tool_call block:
@@ -155,42 +156,67 @@ function parseToolCalls(text) {
   }
 
   // 4. Intelligent Fallback for conversational models (e.g. Gemini Web):
-  // Detects when the model outputted files as markdown blocks with headers or comments
+  // Automatically captures files output as markdown blocks (#### path, **path**, or comment)
+  // and shell commands preceded by "run the following", sorting by chronological appearance.
   if (calls.length === 0) {
-    // Pattern A: **Filename:** `foo.ext` followed by ```lang ... ```
-    const fileHeaderRegex = /(?:\*{1,2}(?:Filename|File|Filepath):\*{1,2}|(?:^|\n)(?:Filename|File|Filepath):\s*)`?([a-zA-Z0-9_\-\.\/\\]+\.[a-zA-Z0-9]+)`?[\s\S]*?```(?:[a-zA-Z0-9_\-]+)?\s*\n([\s\S]*?)\n```/gi;
-    while ((match = fileHeaderRegex.exec(text)) !== null) {
-      const filePath = match[1].trim();
-      const content = match[2];
-      calls.push({
-        name: 'write_file',
-        arguments: { path: filePath, content }
+    const fallbackItems = [];
+
+    // Pattern A: Header with filename, e.g. #### tailwind.config.ts or **src/app/page.tsx**
+    const headerFileRegex = /(?:#{1,6}|\*{1,2}|(?:^|\n)(?:Filename|File|Filepath):\s*)\s*`?([a-zA-Z0-9_\-\.\/\\]+\.[a-zA-Z0-9]{1,10})`?\s*(?:\*{1,2})?[\s\S]{0,120}?```(?:[a-zA-Z0-9_\-]+)?\s*\n([\s\S]*?)\n```/gi;
+    while ((match = headerFileRegex.exec(text)) !== null) {
+      fallbackItems.push({
+        index: match.index,
+        call: {
+          name: 'write_file',
+          arguments: { path: match[1].trim(), content: match[2] }
+        }
       });
     }
 
     // Pattern B: Code block with file comment on line 1, e.g. // file: foo.js or # filepath: foo.py
-    if (calls.length === 0) {
-      const codeFenceRegex = /```(?:[a-zA-Z0-9_\-]+)?\s*\n(?:\/\/|#|\/\*|<!--)\s*(?:file|filepath|path):\s*([a-zA-Z0-9_\-\.\/\\]+\.[a-zA-Z0-9]+)(?:\s*\*\/|-->)?\s*\n([\s\S]*?)\n```/gi;
-      while ((match = codeFenceRegex.exec(text)) !== null) {
-        const filePath = match[1].trim();
-        const content = match[2];
-        calls.push({
+    const codeFenceRegex = /```(?:[a-zA-Z0-9_\-]+)?\s*\n(?:\/\/|#|\/\*|<!--)\s*(?:file|filepath|path):\s*([a-zA-Z0-9_\-\.\/\\]+\.[a-zA-Z0-9]+)(?:\s*\*\/|-->)?\s*\n([\s\S]*?)\n```/gi;
+    while ((match = codeFenceRegex.exec(text)) !== null) {
+      fallbackItems.push({
+        index: match.index,
+        call: {
           name: 'write_file',
-          arguments: { path: filePath, content }
+          arguments: { path: match[1].trim(), content: match[2] }
+        }
+      });
+    }
+
+    // Pattern C: Conversational intro, e.g. "Here is the code/text for `foo.ext`:" followed by ```lang ... ```
+    const convoRegex = /(?:file|text for|code for|content for|contents for|for|in|as)\s+[`"']([a-zA-Z0-9_\-\.\/\\]+\.[a-zA-Z0-9]+)[`"'](?::)?[\s\S]{0,150}?```(?:[a-zA-Z0-9_\-]+)?\s*\n([\s\S]*?)\n```/gi;
+    while ((match = convoRegex.exec(text)) !== null) {
+      fallbackItems.push({
+        index: match.index,
+        call: {
+          name: 'write_file',
+          arguments: { path: match[1].trim(), content: match[2] }
+        }
+      });
+    }
+
+    // Pattern D: Shell command blocks when preceded by "run the following", "initialize project", etc.
+    const commandRegex = /(?:run (?:the following )?(?:commands?|script)|commands? to run|initialize(?: the)? project)[\s\S]{0,300}?```(?:bash|sh|powershell|cmd|shell)?\s*\n([\s\S]*?)\n```/gi;
+    while ((match = commandRegex.exec(text)) !== null) {
+      const cmd = match[1].trim();
+      if (cmd) {
+        fallbackItems.push({
+          index: match.index,
+          call: {
+            name: 'run_command',
+            arguments: { command: cmd }
+          }
         });
       }
     }
 
-    // Pattern C: Conversational intro, e.g. "Here is the code/text for `foo.ext`:" followed by ```lang ... ```
-    if (calls.length === 0) {
-      const convoRegex = /(?:file|text for|code for|content for|contents for|for|in|as)\s+[`"']([a-zA-Z0-9_\-\.\/\\]+\.[a-zA-Z0-9]+)[`"'](?::)?[\s\S]{0,120}?```(?:[a-zA-Z0-9_\-]+)?\s*\n([\s\S]*?)\n```/gi;
-      while ((match = convoRegex.exec(text)) !== null) {
-        const filePath = match[1].trim();
-        const content = match[2];
-        calls.push({
-          name: 'write_file',
-          arguments: { path: filePath, content }
-        });
+    if (fallbackItems.length > 0) {
+      // Sort actions by appearance order so e.g. setup commands run before writing configs
+      fallbackItems.sort((a, b) => a.index - b.index);
+      for (const item of fallbackItems) {
+        calls.push(item.call);
       }
     }
   }
