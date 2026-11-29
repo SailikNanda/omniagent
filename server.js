@@ -354,10 +354,26 @@ async function handleApi(req, res, url) {
         const g = geminiWeb.resolveModel(modelName);
         const d = deepseekWeb.resolveModel(modelName);
         const runtimeConfig = { ...CONFIG, uploads_dir: UPLOADS_DIR };
+        const isDeepSeek = modelName.toLowerCase().startsWith('deepseek') || (d && !d.error && (g && g.error));
+        const isGemini = modelName.toLowerCase().startsWith('gemini') || (g && !g.error && (d && d.error));
+
         if (modelName === 'local' || CONFIG.provider === 'local') {
           replyText = botReply(content, attachments);
           modelTag = 'local';
-        } else if (!g.error) {
+        } else if (isDeepSeek) {
+          try {
+            const r = await deepseekWeb.chat(fresh.messages, modelName, runtimeConfig);
+            replyText = r.text;
+            modelTag = 'deepseek-web:' + modelName;
+            modelMs = r.ms;
+            if (r.thought) modelThought = r.thought;
+          } catch (e) {
+            // transparent error (not silent fallback): user explicitly picked DeepSeek
+            console.error('deepseek-web failed:', e.message);
+            replyText = 'DeepSeek error: ' + e.message;
+            modelTag = 'deepseek-error';
+          }
+        } else if (isGemini || !g.error) {
           try {
             const r = await geminiWeb.chat(fresh.messages, modelName, runtimeConfig);
             replyText = r.text;
@@ -370,19 +386,6 @@ async function handleApi(req, res, url) {
             console.error('gemini-web failed, local fallback:', e.message);
             replyText = botReply(content, attachments);
             modelTag = 'local-fallback';
-          }
-        } else if (!d.error) {
-          try {
-            const r = await deepseekWeb.chat(fresh.messages, modelName, runtimeConfig);
-            replyText = r.text;
-            modelTag = 'deepseek-web:' + modelName;
-            modelMs = r.ms;
-            if (r.thought) modelThought = r.thought;
-          } catch (e) {
-            // transparent error (not silent fallback): user explicitly picked DeepSeek
-            console.error('deepseek-web failed:', e.message);
-            replyText = 'DeepSeek error: ' + e.message;
-            modelTag = 'deepseek-error';
           }
         } else {
           replyText = botReply(content, attachments);

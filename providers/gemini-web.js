@@ -137,6 +137,9 @@ function resolveModel(name) {
 
   // Dynamic fallback mapping for modern Gemini models
   const b = base.toLowerCase();
+  if (b.startsWith('deepseek')) {
+    return { error: 'Not a Gemini model' };
+  }
   if (b.includes('neon')) return { name: base, mode: 3, think: thinkOverride !== null ? thinkOverride : 4 };
   if (b.includes('carbon')) return { name: base, mode: 3, think: thinkOverride !== null ? thinkOverride : 0 };
   if (b.includes('argon')) return { name: base, mode: 3, think: thinkOverride !== null ? thinkOverride : 4 };
