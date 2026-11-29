@@ -114,10 +114,16 @@ function writeDsMap(map) {
 async function createDsSession(config) {
   const r = await apiCall(config, 'POST', '/api/v0/chat_session/create', {});
   let id = null;
+  let errMsg = '';
   try {
     const parsed = JSON.parse(r.body);
-    id = parsed?.data?.biz_data?.chat_session?.id || parsed?.data?.biz_data?.id;
+    if (parsed?.code === 40003 || parsed?.msg === 'INVALID_TOKEN') {
+      errMsg = 'DeepSeek user token is invalid or expired. Please update your token in Settings.';
+    } else {
+      id = parsed?.data?.biz_data?.chat_session?.id || parsed?.data?.biz_data?.id;
+    }
   } catch {}
+  if (errMsg) throw new Error(errMsg);
   if (!id) throw new Error('Could not create DeepSeek session (HTTP ' + r.status + ')');
   return id;
 }

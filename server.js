@@ -9,11 +9,7 @@ const DATA = path.join(ROOT, 'data');
 const geminiWeb = require('./providers/gemini-web');
 const deepseekWeb = require('./providers/deepseek-web');
 const modelWatch = require('./providers/model-watch');
-const fsTools = require('./agent/tools/fs');
-const terminalTools = require('./agent/tools/terminal');
-const gitTools = require('./agent/tools/git');
-const agentEngine = require('./agent/engine');
-let WORKSPACE_ROOT = ROOT;
+const kernelAdapter = require('./plugins/kernel-adapter');
 
 /* ---------------- app config (created with defaults on first run) ---------------- */
 const CONFIG_PATH = path.join(ROOT, 'config.json');
@@ -544,37 +540,7 @@ async function handleApi(req, res, url) {
         const isDeepSeek = modelName.toLowerCase().startsWith('deepseek') || (d && !d.error && (g && g.error));
         const isGemini = modelName.toLowerCase().startsWith('gemini') || (g && !g.error && (d && d.error));
 
-        let agentTrace = null;
-        let turnCount = 1;
-
-        if (data.agentMode || CONFIG.mode === 'agent') {
-          try {
-            const callModel = async (convMessages, systemPrompt) => {
-              const customConfig = { ...runtimeConfig, system_prompt: systemPrompt, sessionId: 'agent_' + fresh.id };
-              if (isDeepSeek) {
-                return await deepseekWeb.chat(convMessages, modelName, customConfig);
-              } else {
-                return await geminiWeb.chat(convMessages, modelName, customConfig);
-              }
-            };
-
-            const loopResult = await agentEngine.runAgentLoop({
-              messages: fresh.messages,
-              workspaceRoot: WORKSPACE_ROOT,
-              callModel
-            });
-
-            replyText = loopResult.reply || 'Task completed.';
-            if (loopResult.thought) modelThought = loopResult.thought;
-            agentTrace = loopResult.trace;
-            turnCount = loopResult.turnCount;
-            modelTag = (isDeepSeek ? 'deepseek-agent:' : 'gemini-agent:') + modelName;
-          } catch (e) {
-            console.error('Agent loop failed:', e.message);
-            replyText = 'Agent error: ' + e.message;
-            modelTag = 'agent-error';
-          }
-        } else if (modelName === 'local' || CONFIG.provider === 'local') {
+        if (modelName === 'local' || CONFIG.provider === 'local') {
           replyText = botReply(content, attachments);
           modelTag = 'local';
         } else if (isDeepSeek) {
@@ -611,10 +577,6 @@ async function handleApi(req, res, url) {
         const botMsg = { id: id(), role: 'assistant', content: replyText, attachments: [], createdAt: now(), model: modelTag };
         if (modelMs != null) botMsg.ms = modelMs;
         if (modelThought) botMsg.thought = modelThought;
-        if (agentTrace) {
-          botMsg.agentTrace = agentTrace;
-          botMsg.turnCount = turnCount;
-        }
         fresh.messages.push(botMsg);
         saveSession(fresh);
         return { userMessage: userMsg, botMessage: botMsg, session: { id: fresh.id, title: fresh.title } };
@@ -834,6 +796,7 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'no-cache, max-age=0' });
       return res.end(FAVICON_SVG);
     }
+    if (url.pathname.startsWith('/v1/')) return await kernelAdapter.handleV1Request(req, res, url, CONFIG, UPLOADS_DIR);
     if (url.pathname.startsWith('/api/')) return await handleApi(req, res, url);
     if (url.pathname.startsWith('/uploads/')) return serveUpload(req, res, url.pathname.slice('/uploads/'.length));
     if (url.pathname.startsWith('/preview/')) return serveWorkspacePreview(req, res, url.pathname.slice('/preview/'.length));
