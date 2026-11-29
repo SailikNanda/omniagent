@@ -197,6 +197,35 @@ function deleteFile(workspaceRoot, filePath) {
   }
 }
 
+function createDirectory(workspaceRoot, dirPath) {
+  const full = resolveSafePath(workspaceRoot, dirPath);
+  if (fs.existsSync(full)) {
+    return { success: true, message: `Directory already exists: ${dirPath}`, path: dirPath };
+  }
+  fs.mkdirSync(full, { recursive: true });
+  return { success: true, message: `Created directory: ${dirPath}`, path: dirPath };
+}
+
+function copyFile(workspaceRoot, sourcePath, destPath) {
+  const src = resolveSafePath(workspaceRoot, sourcePath);
+  const dst = resolveSafePath(workspaceRoot, destPath);
+  if (!fs.existsSync(src)) return { error: `Source not found: ${sourcePath}` };
+  const parent = path.dirname(dst);
+  if (!fs.existsSync(parent)) fs.mkdirSync(parent, { recursive: true });
+  fs.cpSync(src, dst, { recursive: true });
+  return { success: true, message: `Copied ${sourcePath} to ${destPath}`, from: sourcePath, to: destPath };
+}
+
+function moveFile(workspaceRoot, sourcePath, destPath) {
+  const src = resolveSafePath(workspaceRoot, sourcePath);
+  const dst = resolveSafePath(workspaceRoot, destPath);
+  if (!fs.existsSync(src)) return { error: `Source not found: ${sourcePath}` };
+  const parent = path.dirname(dst);
+  if (!fs.existsSync(parent)) fs.mkdirSync(parent, { recursive: true });
+  fs.renameSync(src, dst);
+  return { success: true, message: `Moved ${sourcePath} to ${destPath}`, from: sourcePath, to: destPath };
+}
+
 module.exports = {
   resolveSafePath,
   listDir,
@@ -204,5 +233,8 @@ module.exports = {
   writeFile,
   editFile,
   searchFiles,
-  deleteFile
+  deleteFile,
+  createDirectory,
+  copyFile,
+  moveFile
 };

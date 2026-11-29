@@ -46,16 +46,19 @@ To execute a tool, you MUST output a tool_call block:
 \`\`\`
 
 ### Available Tools:
-1. list_dir: {"dir": string, "recursive": boolean, "maxDepth": number}
-2. read_file: {"path": string, "startLine": number, "endLine": number}
-3. write_file: {"path": string, "content": string, "overwrite": boolean}
+1. write_file / create_file: {"path": string, "content": string, "overwrite": boolean}
+2. create_directory: {"path": string} — creates folders/directories recursively
+3. read_file: {"path": string, "startLine": number, "endLine": number}
 4. edit_file: {"path": string, "target": string, "replacement": string}
-5. search_files: {"query": string, "dir": string}
-6. delete_file: {"path": string}
-7. run_command: {"command": string, "isBackground": boolean, "timeoutMs": number}
-8. git_status: {}
-9. git_diff: {"file": string}
-10. git_commit: {"message": string}
+5. copy_file: {"source": string, "destination": string}
+6. move_file: {"source": string, "destination": string}
+7. delete_file: {"path": string} — deletes a file or folder recursively
+8. list_dir: {"dir": string, "recursive": boolean, "maxDepth": number}
+9. search_files: {"query": string, "dir": string}
+10. run_command: {"command": string, "isBackground": boolean, "timeoutMs": number} — runs terminal/shell commands
+11. git_status: {}
+12. git_diff: {"file": string}
+13. git_commit: {"message": string}
 
 ${skillList ? `\n### Available Skills:\n${skillList}\n` : ''}
 
@@ -67,8 +70,11 @@ Rules:
 }
 
 const KNOWN_TOOLS = new Set([
-  'list_dir', 'read_file', 'write_file', 'edit_file', 'search_files',
-  'delete_file', 'run_command', 'git_status', 'git_diff', 'git_commit'
+  'list_dir', 'read_file', 'write_file', 'create_file', 'edit_file', 'search_files',
+  'delete_file', 'delete_directory', 'delete_folder', 'rm',
+  'create_directory', 'create_folder', 'mkdir',
+  'copy_file', 'cp', 'move_file', 'rename_file', 'mv',
+  'run_command', 'git_status', 'git_diff', 'git_commit'
 ]);
 
 function safeParseJson(str) {
@@ -204,10 +210,33 @@ async function executeTool(workspaceRoot, name, rawArgs = {}) {
         const filePath = args.path || args.file || args.filename;
         return fsTools.readFile(workspaceRoot, filePath, args.startLine, args.endLine);
       }
-      case 'write_file': {
+      case 'write_file':
+      case 'create_file': {
         const filePath = args.path || args.file || args.filename;
         const content = args.content != null ? args.content : (args.text != null ? args.text : (args.data != null ? args.data : ''));
         return fsTools.writeFile(workspaceRoot, filePath, content, args.overwrite !== false);
+      }
+      case 'create_directory':
+      case 'create_folder':
+      case 'mkdir': {
+        const dir = args.path || args.dir || args.directory || args.folder;
+        if (!dir) return { error: 'Path required for create_directory' };
+        return fsTools.createDirectory(workspaceRoot, dir);
+      }
+      case 'copy_file':
+      case 'cp': {
+        const src = args.source || args.src || args.from || args.path;
+        const dst = args.destination || args.dest || args.dst || args.to;
+        if (!src || !dst) return { error: 'Both source and destination required for copy_file' };
+        return fsTools.copyFile(workspaceRoot, src, dst);
+      }
+      case 'move_file':
+      case 'rename_file':
+      case 'mv': {
+        const src = args.source || args.src || args.from || args.path;
+        const dst = args.destination || args.dest || args.dst || args.to;
+        if (!src || !dst) return { error: 'Both source and destination required for move_file' };
+        return fsTools.moveFile(workspaceRoot, src, dst);
       }
       case 'edit_file': {
         const filePath = args.path || args.file || args.filename;
@@ -220,8 +249,12 @@ async function executeTool(workspaceRoot, name, rawArgs = {}) {
         const dir = args.dir || args.path || '.';
         return fsTools.searchFiles(workspaceRoot, query, dir, args.maxResults);
       }
-      case 'delete_file': {
-        const filePath = args.path || args.file || args.filename;
+      case 'delete_file':
+      case 'delete_directory':
+      case 'delete_folder':
+      case 'rm': {
+        const filePath = args.path || args.file || args.filename || args.dir || args.folder;
+        if (!filePath) return { error: 'Path required for delete_file' };
         return fsTools.deleteFile(workspaceRoot, filePath);
       }
       case 'run_command': {
