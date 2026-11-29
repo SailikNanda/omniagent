@@ -13,7 +13,7 @@ const fsTools = require('./agent/tools/fs');
 const terminalTools = require('./agent/tools/terminal');
 const gitTools = require('./agent/tools/git');
 const agentEngine = require('./agent/engine');
-const WORKSPACE_ROOT = ROOT;
+let WORKSPACE_ROOT = ROOT;
 
 /* ---------------- app config (created with defaults on first run) ---------------- */
 const CONFIG_PATH = path.join(ROOT, 'config.json');
@@ -39,6 +39,9 @@ let CONFIG = { ...DEFAULT_CONFIG };
 try {
   if (fs.existsSync(CONFIG_PATH)) {
     CONFIG = { ...DEFAULT_CONFIG, ...JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8')) };
+    if (CONFIG.workspace_root && fs.existsSync(CONFIG.workspace_root)) {
+      WORKSPACE_ROOT = path.resolve(CONFIG.workspace_root);
+    }
   } else {
     fs.writeFileSync(CONFIG_PATH, JSON.stringify(DEFAULT_CONFIG, null, 2));
   }
@@ -310,6 +313,91 @@ async function handleApi(req, res, url) {
   const method = req.method;
 
   /* --- Workspace API --- */
+  if (parts[1] === 'workspace' && parts[2] === 'info' && method === 'GET') {
+    return json(res, 200, {
+      workspaceRoot: WORKSPACE_ROOT,
+      name: path.basename(WORKSPACE_ROOT),
+      isGit: fs.existsSync(path.join(WORKSPACE_ROOT, '.git')),
+      recent: CONFIG.recent_workspaces || [ROOT]
+    });
+  }
+
+  if (parts[1] === 'workspace' && parts[2] === 'set' && method === 'POST') {
+    const body = await readBody(req);
+    let data = {};
+    try { data = JSON.parse(body.toString('utf8') || '{}'); } catch {}
+    if (!data.path || typeof data.path !== 'string') return json(res, 400, { error: 'path required' });
+
+    const target = path.resolve(data.path.trim());
+    if (!fs.existsSync(target)) {
+      if (data.create) {
+        fs.mkdirSync(target, { recursive: true });
+      } else {
+        return json(res, 404, { error: `Directory does not exist: ${target}` });
+      }
+    }
+    const stat = fs.statSync(target);
+    if (!stat.isDirectory()) return json(res, 400, { error: `Path is not a directory: ${target}` });
+
+    WORKSPACE_ROOT = target;
+    CONFIG.workspace_root = target;
+    if (!Array.isArray(CONFIG.recent_workspaces)) CONFIG.recent_workspaces = [ROOT];
+    if (!CONFIG.recent_workspaces.includes(target)) {
+      CONFIG.recent_workspaces.unshift(target);
+      CONFIG.recent_workspaces = CONFIG.recent_workspaces.slice(0, 10);
+    }
+    saveConfig();
+
+    return json(res, 200, {
+      ok: true,
+      workspaceRoot: WORKSPACE_ROOT,
+      name: path.basename(WORKSPACE_ROOT),
+      isGit: fs.existsSync(path.join(WORKSPACE_ROOT, '.git'))
+    });
+  }
+
+  if (parts[1] === 'workspace' && parts[2] === 'clone' && method === 'POST') {
+    const body = await readBody(req);
+    let data = {};
+    try { data = JSON.parse(body.toString('utf8') || '{}'); } catch {}
+    if (!data.url) return json(res, 400, { error: 'repository URL required' });
+
+    const rawUrl = data.url.trim();
+    const repoMatch = rawUrl.match(/\/([^\/]+?)(\.git)?$/);
+    const repoName = repoMatch ? repoMatch[1] : 'cloned-project';
+    const projectsDir = path.join(ROOT, 'projects');
+    if (!fs.existsSync(projectsDir)) fs.mkdirSync(projectsDir, { recursive: true });
+    const targetDir = path.join(projectsDir, repoName);
+
+    if (fs.existsSync(targetDir)) {
+      return json(res, 400, { error: `Directory already exists: ${targetDir}. Open it directly.` });
+    }
+
+    const cloneRes = await terminalTools.runCommand({
+      command: `git clone "${rawUrl}" "${targetDir}"`,
+      cwd: projectsDir,
+      timeoutMs: 120000
+    });
+
+    if (cloneRes.exitCode !== 0) {
+      return json(res, 500, { error: 'git clone failed', details: cloneRes.stderr || cloneRes.stdout });
+    }
+
+    WORKSPACE_ROOT = targetDir;
+    CONFIG.workspace_root = targetDir;
+    if (!Array.isArray(CONFIG.recent_workspaces)) CONFIG.recent_workspaces = [ROOT];
+    CONFIG.recent_workspaces.unshift(targetDir);
+    CONFIG.recent_workspaces = CONFIG.recent_workspaces.slice(0, 10);
+    saveConfig();
+
+    return json(res, 200, {
+      ok: true,
+      workspaceRoot: WORKSPACE_ROOT,
+      name: path.basename(WORKSPACE_ROOT),
+      isGit: true
+    });
+  }
+
   if (parts[1] === 'workspace' && parts[2] === 'tree' && method === 'GET') {
     const sub = url.searchParams.get('dir') || '';
     const recursive = url.searchParams.get('recursive') !== 'false';

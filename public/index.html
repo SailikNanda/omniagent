@@ -14,7 +14,7 @@
   <script>
     try { document.documentElement.dataset.theme = localStorage.getItem('theme') || 'dark'; } catch (e) {}
   </script>
-  <link rel="stylesheet" href="/style.css?v=27" />
+  <link rel="stylesheet" href="/style.css?v=28" />
 </head>
 <body>
   <div class="app">
@@ -70,11 +70,24 @@
 
       <!-- View 2: Workspace Explorer View -->
       <div class="sidebar-view" id="explorerView" hidden>
+        <div class="workspace-current-bar">
+          <div class="workspace-info-block">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+            <span class="workspace-active-name" id="workspaceActiveName" title="Current Active Workspace">Free Gemini</span>
+          </div>
+          <button class="btn btn-secondary btn-xs" id="openProjectModalBtn" title="Switch or Import Project">Switch</button>
+        </div>
+
         <div class="explorer-header">
-          <span class="explorer-title">Workspace</span>
-          <button class="icon-btn" id="refreshTreeBtn" title="Refresh file tree">
-            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg>
-          </button>
+          <span class="explorer-title">Files</span>
+          <div class="explorer-actions">
+            <button class="icon-btn" id="newFileBtn" title="New file">
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            </button>
+            <button class="icon-btn" id="refreshTreeBtn" title="Refresh file tree">
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg>
+            </button>
+          </div>
         </div>
         <div class="explorer-tree" id="fileTree"></div>
       </div>
@@ -278,14 +291,34 @@
       <!-- Tab 3: Terminal View -->
       <div class="ws-content ws-terminal-view" id="wsTerminalView" hidden>
         <div class="terminal-toolbar">
-          <span class="terminal-title">Active Workspace Shell</span>
-          <button class="btn btn-ghost btn-xs" id="clearTerminalBtn">Clear</button>
+          <div class="terminal-header-meta">
+            <span class="terminal-dot"></span>
+            <span class="terminal-title">Active Shell</span>
+            <span class="terminal-cwd" id="terminalCwdBadge">/workspace</span>
+          </div>
+          <div class="terminal-actions">
+            <span class="terminal-status-pill" id="terminalStatusPill">Ready</span>
+            <button class="btn btn-ghost btn-xs" id="clearTerminalBtn" title="Clear terminal">Clear</button>
+          </div>
         </div>
-        <div class="terminal-output" id="terminalOutput"></div>
+
+        <!-- Quick Command Shortcuts Bar -->
+        <div class="terminal-quick-bar">
+          <button type="button" class="quick-cmd-chip" data-cmd="git status">git status</button>
+          <button type="button" class="quick-cmd-chip" data-cmd="dir">dir</button>
+          <button type="button" class="quick-cmd-chip" data-cmd="git diff">git diff</button>
+          <button type="button" class="quick-cmd-chip" data-cmd="npm test">npm test</button>
+          <button type="button" class="quick-cmd-chip" data-cmd="node -v">node -v</button>
+        </div>
+
+        <div class="terminal-output" id="terminalOutput">
+          <div class="terminal-welcome-msg">OmniAgent Terminal Environment ready. Press Enter or click Run. Up/Down arrows navigate history.</div>
+        </div>
+
         <form class="terminal-input-bar" id="terminalForm">
-          <span class="terminal-prompt">&gt;</span>
-          <input type="text" id="terminalInput" placeholder="run command (e.g. dir, npm test, git status)..." />
-          <button type="submit" class="btn btn-secondary btn-xs">Run</button>
+          <span class="terminal-prompt">$</span>
+          <input type="text" id="terminalInput" placeholder="run command (e.g. dir, npm test, git status)..." autocomplete="off" spellcheck="false" />
+          <button type="submit" class="btn btn-secondary btn-xs" id="terminalRunBtn">Run</button>
         </form>
       </div>
     </aside>
@@ -363,6 +396,53 @@
     </div>
   </div>
 
+  <!-- Open Project / Workspace Switcher Modal -->
+  <div class="modal-overlay" id="projectModalBackdrop" hidden>
+    <div class="modal-sheet project-sheet" role="dialog" aria-modal="true" aria-label="Open Project">
+      <div class="sheet-header">
+        <h3 class="sheet-title">Open or Import Project</h3>
+        <button class="sheet-close" id="projectModalClose" aria-label="Close">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <div class="project-modal-content">
+        <!-- Mode Switcher: Local Folder vs Clone Git -->
+        <div class="modal-tab-row">
+          <button class="modal-tab-btn active" id="modalTabLocal">Local Folder</button>
+          <button class="modal-tab-btn" id="modalTabGit">Clone from GitHub</button>
+        </div>
+
+        <!-- Tab 1: Local Folder -->
+        <div class="modal-tab-pane" id="paneLocalFolder">
+          <p class="modal-hint">Enter the absolute path to any folder on your computer to open it as your active workspace.</p>
+          <div class="input-action-row">
+            <input type="text" id="projectPathInput" placeholder="e.g. D:\Projects\my-app or C:\code\web" spellcheck="false" />
+            <button class="btn btn-primary" id="openProjectConfirmBtn">Open Folder</button>
+          </div>
+
+          <div class="recent-projects-section">
+            <span class="recent-title">Recent Workspaces</span>
+            <div class="recent-list" id="recentWorkspacesList"></div>
+          </div>
+        </div>
+
+        <!-- Tab 2: Clone from GitHub -->
+        <div class="modal-tab-pane" id="paneGitClone" hidden>
+          <p class="modal-hint">Paste any public or private GitHub repository URL to clone it locally and start coding.</p>
+          <div class="input-action-row">
+            <input type="text" id="gitCloneUrlInput" placeholder="https://github.com/username/repository.git" spellcheck="false" />
+            <button class="btn btn-primary" id="cloneProjectConfirmBtn">Clone & Open</button>
+          </div>
+          <div class="clone-progress-box" id="cloneProgressBox" hidden>
+            <span class="pulse-dot"></span>
+            <span id="cloneProgressMsg">Cloning repository from GitHub...</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Confirm Dialog Modal -->
   <div class="modal-overlay" id="modalBackdrop" hidden>
     <div class="modal-sheet confirm-sheet" role="dialog" aria-modal="true">
@@ -376,6 +456,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=27"></script>
+  <script src="/app.js?v=28"></script>
 </body>
 </html>

@@ -89,7 +89,28 @@ const els = {
   clearTerminalBtn: $('#clearTerminalBtn'),
   terminalOutput: $('#terminalOutput'),
   terminalForm: $('#terminalForm'),
-  terminalInput: $('#terminalInput')
+  terminalInput: $('#terminalInput'),
+
+  // External project switcher & upgraded terminal additions
+  workspaceActiveName: $('#workspaceActiveName'),
+  openProjectModalBtn: $('#openProjectModalBtn'),
+  projectModalBackdrop: $('#projectModalBackdrop'),
+  projectModalClose: $('#projectModalClose'),
+  modalTabLocal: $('#modalTabLocal'),
+  modalTabGit: $('#modalTabGit'),
+  paneLocalFolder: $('#paneLocalFolder'),
+  paneGitClone: $('#paneGitClone'),
+  projectPathInput: $('#projectPathInput'),
+  openProjectConfirmBtn: $('#openProjectConfirmBtn'),
+  recentWorkspacesList: $('#recentWorkspacesList'),
+  gitCloneUrlInput: $('#gitCloneUrlInput'),
+  cloneProjectConfirmBtn: $('#cloneProjectConfirmBtn'),
+  cloneProgressBox: $('#cloneProgressBox'),
+  cloneProgressMsg: $('#cloneProgressMsg'),
+  terminalCwdBadge: $('#terminalCwdBadge'),
+  terminalStatusPill: $('#terminalStatusPill'),
+  terminalRunBtn: $('#terminalRunBtn'),
+  newFileBtn: $('#newFileBtn')
 };
 
 const state = {
@@ -101,7 +122,10 @@ const state = {
   agentMode: localStorage.getItem('agentMode') !== 'false',
   currentOpenFile: null,
   activeWorkspaceTab: 'editor',
-  activeSidebarView: 'chats'
+  activeSidebarView: 'chats',
+  currentWorkspacePath: '',
+  terminalHistory: [],
+  terminalHistoryIdx: -1
 };
 
 /* ---------------- svg icons (no emoji) ---------------- */
@@ -1296,46 +1320,151 @@ function toggleWorkspacePane(forceOpen) {
   els.toggleWorkspaceBtn?.classList.toggle('active', shouldOpen);
 }
 
-// 5. Terminal Execution
+// 5. Terminal Execution (Pro Monospace Terminal with History & ANSI cleaner)
+function stripAnsi(str) {
+  return String(str || '').replace(/[\u001b\u009b][[()#;?]*(?:[0-9]{1,4}(?:;[0-9]{0,4})*)?[0-9A-ORZcf-nqry=><]/g, '');
+}
+
 async function runTerminalCommand(cmd) {
   cmd = cmd.trim();
   if (!cmd) return;
-  
-  const line = document.createElement('div');
-  line.style.color = '#10b981';
-  line.style.marginTop = '6px';
-  line.textContent = `$ ${cmd}`;
-  els.terminalOutput.appendChild(line);
+
+  // Add to command history
+  state.terminalHistory.push(cmd);
+  state.terminalHistoryIdx = state.terminalHistory.length;
+
+  if (els.terminalStatusPill) {
+    els.terminalStatusPill.textContent = 'Running...';
+    els.terminalStatusPill.classList.add('running');
+  }
+  if (els.terminalRunBtn) els.terminalRunBtn.disabled = true;
+
+  const entry = document.createElement('div');
+  entry.className = 'terminal-entry';
+  entry.innerHTML = `<div class="terminal-cmd-line"><span style="color:#10b981">$</span> ${esc(cmd)}</div>`;
+  els.terminalOutput.appendChild(entry);
   els.terminalOutput.scrollTop = els.terminalOutput.scrollHeight;
+
+  const startTime = Date.now();
 
   try {
     const res = await api('/api/terminal/run', {
       method: 'POST',
-      body: JSON.stringify({ command: cmd, timeoutMs: 40000 })
+      body: JSON.stringify({ command: cmd, timeoutMs: 60000 })
     });
 
-    const out = document.createElement('div');
-    if (res.stdout) out.textContent = res.stdout;
-    if (res.stderr) {
-      const errSpan = document.createElement('div');
-      errSpan.style.color = '#ef4444';
-      errSpan.textContent = res.stderr;
-      out.appendChild(errSpan);
-    }
-    if (!res.stdout && !res.stderr) {
-      out.textContent = `[Process finished with exit code ${res.exitCode}]`;
-    }
-    els.terminalOutput.appendChild(out);
-  } catch (e) {
-    const err = document.createElement('div');
-    err.style.color = '#ef4444';
-    err.textContent = 'Command execution error: ' + e.message;
-    els.terminalOutput.appendChild(err);
-  }
+    const cleanStdout = stripAnsi(res.stdout);
+    const cleanStderr = stripAnsi(res.stderr);
 
-  els.terminalOutput.scrollTop = els.terminalOutput.scrollHeight;
-  loadWorkspaceTree();
-  loadGitStatus();
+    if (cleanStdout) {
+      const outDiv = document.createElement('div');
+      outDiv.className = 'terminal-stdout';
+      outDiv.textContent = cleanStdout;
+      entry.appendChild(outDiv);
+    }
+    if (cleanStderr) {
+      const errDiv = document.createElement('div');
+      errDiv.className = 'terminal-stderr';
+      errDiv.textContent = cleanStderr;
+      entry.appendChild(errDiv);
+    }
+
+    const meta = document.createElement('div');
+    meta.className = 'terminal-meta';
+    meta.textContent = `Exit code ${res.exitCode ?? 0} · ${Date.now() - startTime}ms`;
+    entry.appendChild(meta);
+  } catch (e) {
+    const errDiv = document.createElement('div');
+    errDiv.className = 'terminal-stderr';
+    errDiv.textContent = 'Execution failed: ' + e.message;
+    entry.appendChild(errDiv);
+  } finally {
+    if (els.terminalStatusPill) {
+      els.terminalStatusPill.textContent = 'Ready';
+      els.terminalStatusPill.classList.remove('running');
+    }
+    if (els.terminalRunBtn) els.terminalRunBtn.disabled = false;
+    els.terminalOutput.scrollTop = els.terminalOutput.scrollHeight;
+    loadWorkspaceTree();
+    loadGitStatus();
+  }
+}
+
+// 5b. Workspace Info & Project Switcher
+async function loadWorkspaceInfo() {
+  try {
+    const info = await api('/api/workspace/info');
+    state.currentWorkspacePath = info.workspaceRoot;
+    if (els.workspaceActiveName) els.workspaceActiveName.textContent = info.name || 'Workspace';
+    if (els.terminalCwdBadge) els.terminalCwdBadge.textContent = info.workspaceRoot || '/workspace';
+
+    // Render recent workspaces in modal
+    if (els.recentWorkspacesList) {
+      els.recentWorkspacesList.innerHTML = '';
+      const recents = info.recent || [];
+      if (!recents.length) {
+        els.recentWorkspacesList.innerHTML = '<div style="color:var(--text-faint);padding:6px">No recent workspaces</div>';
+      } else {
+        for (const p of recents) {
+          const item = document.createElement('div');
+          item.className = 'recent-item';
+          const name = p.split(/[\\/]/).pop() || p;
+          item.innerHTML = `<span>📁 ${esc(name)}</span><span style="font-size:10.5px;color:var(--text-faint)">${esc(p)}</span>`;
+          item.addEventListener('click', () => {
+            switchWorkspaceTo(p);
+          });
+          els.recentWorkspacesList.appendChild(item);
+        }
+      }
+    }
+  } catch (e) {
+    console.error('Failed to load workspace info:', e);
+  }
+}
+
+async function switchWorkspaceTo(targetPath) {
+  if (!targetPath || !targetPath.trim()) return toast('Please enter a directory path', 'error');
+  try {
+    const res = await api('/api/workspace/set', {
+      method: 'POST',
+      body: JSON.stringify({ path: targetPath.trim() })
+    });
+    if (res.error) throw new Error(res.error);
+
+    toast(`Switched workspace to ${res.name}`);
+    if (els.projectModalBackdrop) els.projectModalBackdrop.hidden = true;
+    await loadWorkspaceInfo();
+    await loadWorkspaceTree();
+    await loadGitStatus();
+  } catch (e) {
+    toast('Could not open workspace: ' + e.message, 'error');
+  }
+}
+
+async function cloneAndOpenRepo(gitUrl) {
+  if (!gitUrl || !gitUrl.trim()) return toast('Please enter a GitHub URL', 'error');
+  if (els.cloneProgressBox) els.cloneProgressBox.hidden = false;
+  if (els.cloneProjectConfirmBtn) els.cloneProjectConfirmBtn.disabled = true;
+
+  try {
+    const res = await api('/api/workspace/clone', {
+      method: 'POST',
+      body: JSON.stringify({ url: gitUrl.trim() })
+    });
+    if (res.error) throw new Error(res.error);
+
+    toast(`Cloned & opened repository ${res.name}!`);
+    if (els.projectModalBackdrop) els.projectModalBackdrop.hidden = true;
+    if (els.gitCloneUrlInput) els.gitCloneUrlInput.value = '';
+    await loadWorkspaceInfo();
+    await loadWorkspaceTree();
+    await loadGitStatus();
+  } catch (e) {
+    toast('Clone failed: ' + e.message, 'error');
+  } finally {
+    if (els.cloneProgressBox) els.cloneProgressBox.hidden = true;
+    if (els.cloneProjectConfirmBtn) els.cloneProjectConfirmBtn.disabled = false;
+  }
 }
 
 // 6. Git Operations
@@ -1436,7 +1565,9 @@ function initCodingStudio() {
 
   // Terminal Actions
   els.clearTerminalBtn?.addEventListener('click', () => {
-    if (els.terminalOutput) els.terminalOutput.innerHTML = '';
+    if (els.terminalOutput) {
+      els.terminalOutput.innerHTML = '<div class="terminal-welcome-msg">Terminal cleared.</div>';
+    }
   });
   els.terminalForm?.addEventListener('submit', (e) => {
     e.preventDefault();
@@ -1444,6 +1575,107 @@ function initCodingStudio() {
     if (val) {
       runTerminalCommand(val);
       els.terminalInput.value = '';
+    }
+  });
+
+  // Terminal Quick Command Chips
+  document.querySelectorAll('.quick-cmd-chip').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      const cmd = chip.dataset.cmd;
+      if (cmd) {
+        if (els.terminalInput) els.terminalInput.value = cmd;
+        runTerminalCommand(cmd);
+      }
+    });
+  });
+
+  // Terminal Arrow History Navigation
+  els.terminalInput?.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (state.terminalHistory.length && state.terminalHistoryIdx > 0) {
+        state.terminalHistoryIdx--;
+        els.terminalInput.value = state.terminalHistory[state.terminalHistoryIdx];
+      }
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (state.terminalHistoryIdx < state.terminalHistory.length - 1) {
+        state.terminalHistoryIdx++;
+        els.terminalInput.value = state.terminalHistory[state.terminalHistoryIdx];
+      } else {
+        state.terminalHistoryIdx = state.terminalHistory.length;
+        els.terminalInput.value = '';
+      }
+    }
+  });
+
+  // Workspace Info & Project Switcher Modal
+  loadWorkspaceInfo();
+  els.openProjectModalBtn?.addEventListener('click', () => {
+    if (els.projectModalBackdrop) {
+      els.projectModalBackdrop.hidden = false;
+      loadWorkspaceInfo();
+      if (els.projectPathInput) {
+        els.projectPathInput.value = state.currentWorkspacePath || '';
+        els.projectPathInput.focus();
+      }
+    }
+  });
+  els.projectModalClose?.addEventListener('click', () => {
+    if (els.projectModalBackdrop) els.projectModalBackdrop.hidden = true;
+  });
+  els.projectModalBackdrop?.addEventListener('click', (e) => {
+    if (e.target === els.projectModalBackdrop) els.projectModalBackdrop.hidden = true;
+  });
+
+  els.modalTabLocal?.addEventListener('click', () => {
+    els.modalTabLocal.classList.add('active');
+    els.modalTabGit.classList.remove('active');
+    els.paneLocalFolder.hidden = false;
+    els.paneGitClone.hidden = true;
+  });
+  els.modalTabGit?.addEventListener('click', () => {
+    els.modalTabGit.classList.add('active');
+    els.modalTabLocal.classList.remove('active');
+    els.paneGitClone.hidden = false;
+    els.paneLocalFolder.hidden = true;
+  });
+
+  els.openProjectConfirmBtn?.addEventListener('click', () => {
+    switchWorkspaceTo(els.projectPathInput?.value);
+  });
+  els.projectPathInput?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      switchWorkspaceTo(els.projectPathInput?.value);
+    }
+  });
+
+  els.cloneProjectConfirmBtn?.addEventListener('click', () => {
+    cloneAndOpenRepo(els.gitCloneUrlInput?.value);
+  });
+  els.gitCloneUrlInput?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      cloneAndOpenRepo(els.gitCloneUrlInput?.value);
+    }
+  });
+
+  // New File Action in Explorer
+  els.newFileBtn?.addEventListener('click', async () => {
+    const filename = prompt('Enter new file path (e.g. app.js or src/test.js):');
+    if (filename && filename.trim()) {
+      try {
+        await api('/api/workspace/file', {
+          method: 'POST',
+          body: JSON.stringify({ path: filename.trim(), content: '' })
+        });
+        toast(`Created ${filename.trim()}`);
+        await loadWorkspaceTree();
+        openFileInEditor(filename.trim());
+      } catch (e) {
+        toast('Create file failed: ' + e.message, 'error');
+      }
     }
   });
 

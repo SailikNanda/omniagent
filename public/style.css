@@ -1607,12 +1607,43 @@ a:hover {
   display: none !important;
 }
 
+/* ---------------- Workspace Current Bar ---------------- */
+.workspace-current-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border-subtle);
+  margin-bottom: 6px;
+}
+.workspace-info-block {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.workspace-active-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* ---------------- Explorer Tree View ---------------- */
 .explorer-header, .git-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 6px 14px 10px;
+}
+.explorer-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
 }
 .explorer-title, .terminal-title {
   font-size: 11px;
@@ -1888,26 +1919,116 @@ a:hover {
   background: #ffffff;
 }
 
-/* Terminal View */
+/* ---------------- Upgraded Pro Terminal ---------------- */
 .terminal-toolbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 8px 14px;
+  padding: 8px 12px;
   border-bottom: 1px solid var(--border-subtle);
   background: var(--surface);
 }
+.terminal-header-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.terminal-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #10b981;
+  box-shadow: 0 0 6px #10b981;
+}
+.terminal-cwd {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-faint);
+  background: var(--bg);
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.terminal-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.terminal-status-pill {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.terminal-status-pill.running {
+  color: #3b82f6;
+  animation: pulse 1s infinite alternate;
+}
+
+.terminal-quick-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border-subtle);
+  overflow-x: auto;
+}
+.quick-cmd-chip {
+  padding: 3px 8px;
+  border-radius: 4px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  background: var(--surface);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: all 0.12s ease;
+}
+.quick-cmd-chip:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+  border-color: var(--border);
+}
+
 .terminal-output {
   flex: 1;
   padding: 12px;
-  background: var(--code-bg);
+  background: #09090b;
   font-family: var(--font-mono);
-  font-size: 12px;
-  line-height: 1.5;
-  color: #d1d5db;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: #e4e4e7;
   overflow-y: auto;
   white-space: pre-wrap;
   word-break: break-all;
+}
+.terminal-welcome-msg {
+  color: var(--text-faint);
+  font-style: italic;
+  margin-bottom: 8px;
+}
+.terminal-entry {
+  margin-bottom: 8px;
+}
+.terminal-cmd-line {
+  color: #10b981;
+  font-weight: 600;
+  margin-bottom: 2px;
+}
+.terminal-stdout {
+  color: #f4f4f5;
+}
+.terminal-stderr {
+  color: #f87171;
+}
+.terminal-meta {
+  color: var(--text-faint);
+  font-size: 11px;
+  margin-top: 2px;
 }
 .terminal-input-bar {
   display: flex;
@@ -1935,6 +2056,87 @@ a:hover {
 .terminal-input-bar input:focus {
   border-color: var(--accent);
   outline: none;
+}
+
+/* ---------------- Project Switcher Modal ---------------- */
+.project-sheet {
+  max-width: 540px;
+}
+.modal-tab-row {
+  display: flex;
+  gap: 8px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 14px;
+}
+.modal-tab-btn {
+  padding: 8px 12px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-muted);
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.modal-tab-btn:hover {
+  color: var(--text);
+}
+.modal-tab-btn.active {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.modal-hint {
+  font-size: 12.5px;
+  color: var(--text-muted);
+  margin-bottom: 12px;
+}
+.recent-projects-section {
+  margin-top: 18px;
+  border-top: 1px solid var(--border-subtle);
+  padding-top: 12px;
+}
+.recent-title {
+  font-size: 11.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  color: var(--text-faint);
+  display: block;
+  margin-bottom: 8px;
+}
+.recent-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 160px;
+  overflow-y: auto;
+}
+.recent-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px;
+  background: var(--surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  cursor: pointer;
+  transition: all 0.12s ease;
+}
+.recent-item:hover {
+  background: var(--surface-hover);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.clone-progress-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 10px;
+  background: var(--surface);
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  color: var(--text-muted);
 }
 
 /* ---------------- Tool Execution Cards in Chat Stream ---------------- */
