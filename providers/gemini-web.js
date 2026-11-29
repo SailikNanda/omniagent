@@ -297,7 +297,8 @@ function postOnce(prompt, mode, think, bl, timeoutMs, cookies, snlm0e) {
         hostname: 'gemini.google.com',
         path: `${ENDPOINT_PATH}?bl=${bl}&hl=en&_reqid=${reqid}&rt=c`,
         method: 'POST',
-        headers
+        headers,
+        maxHeaderSize: 128 * 1024
       },
       (res) => {
         let data = '';
@@ -335,7 +336,8 @@ function fetchSnlm0eAndBl(cookies, timeoutMs) {
         hostname: 'gemini.google.com',
         path: '/app',
         method: 'GET',
-        headers
+        headers,
+        maxHeaderSize: 128 * 1024
       },
       (res) => {
         let html = '';

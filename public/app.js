@@ -345,11 +345,26 @@ els.geminiCookieSave.addEventListener('click', async () => {
     await api('/api/settings', { method: 'POST', body: JSON.stringify({ gemini_cookies: combined }) });
     if (els.geminiPsidInput) els.geminiPsidInput.value = '';
     if (els.geminiPsidtsInput) els.geminiPsidtsInput.value = '';
-    toast('Google cookies saved — click ↻ Refresh Models', 'ok');
+    toast('Google cookies saved — Pro models unlocked!', 'ok');
     await refreshSettings();
     await loadProviders();
+    if (els.modelSelect.querySelector('option[value="gemini-4-neon"]')) {
+      els.modelSelect.value = 'gemini-4-neon';
+      localStorage.setItem('model', 'gemini-4-neon');
+    }
   } catch (e) {
     toast('Save failed: ' + e.message, 'error');
+  }
+});
+
+[els.geminiPsidInput, els.geminiPsidtsInput].forEach((input) => {
+  if (input) {
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        els.geminiCookieSave.click();
+      }
+    });
   }
 });
 
