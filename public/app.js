@@ -1223,6 +1223,47 @@ async function loadWorkspaceTree() {
   }
 }
 
+function getVsCodeFileIcon(filename, isDirectory) {
+  if (isDirectory) {
+    return `<svg viewBox="0 0 24 24" width="14" height="14" fill="#eab308" stroke="currentColor" stroke-width="0.5"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>`;
+  }
+  const ext = (filename.split('.').pop() || '').toLowerCase();
+  switch (ext) {
+    case 'md':
+    case 'markdown':
+      return `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#38bdf8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="8" y2="17"/><polyline points="8 15 10 17 12 15"/><line x1="12" y1="13" x2="12" y2="17"/></svg>`;
+    case 'html':
+    case 'htm':
+      return `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#f97316" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><polyline points="9 15 7 17 9 19"/><polyline points="15 15 17 17 15 19"/></svg>`;
+    case 'py':
+    case 'python':
+    case 'pyw':
+      return `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#38bdf8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2C6.48 2 6 4 6 5.5V8h6V9H4.5C3 9 2 10.5 2 13.5s1 4.5 3 4.5H7v-2.5c0-1.5 1-2.5 2.5-2.5h5c1.5 0 2.5-1 2.5-2.5V5.5C17 4 16.5 2 12 2z"/><path d="M12 22c5.52 0 6-2 6-3.5V16h-6v-1h7.5c1.5 0 2.5-1.5 2.5-4.5s-1-4.5-3-4.5H17v2.5c0 1.5-1 2.5-2.5 2.5h-5C8 13 7 14 7 15.5V18.5C7 20 7.5 22 12 22z" stroke="#facc15"/></svg>`;
+    case 'js':
+    case 'mjs':
+    case 'cjs':
+      return `<svg viewBox="0 0 24 24" width="14" height="14" fill="#facc15" stroke="none"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M9 8v8M15 8v5a3 3 0 0 1-3 3" stroke="#09090b" stroke-width="2.2" stroke-linecap="round"/></svg>`;
+    case 'ts':
+    case 'tsx':
+      return `<svg viewBox="0 0 24 24" width="14" height="14" fill="#3b82f6" stroke="none"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M8 8h8M12 8v8" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round"/></svg>`;
+    case 'css':
+    case 'scss':
+    case 'less':
+      return `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#06b6d4" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M8 13h4M8 17h6"/></svg>`;
+    case 'json':
+      return `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#fbbf24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M8 13c-1 0-1.5.5-1.5 1.5v1c0 .5-.5 1-1 1 .5 0 1 .5 1 1v1c0 1 .5 1.5 1.5 1.5"/><path d="M16 13c1 0 1.5.5 1.5 1.5v1c0 .5.5 1 1 1-.5 0-1 .5-1 1v1c0 1-.5 1.5-1.5 1.5"/></svg>`;
+    case 'png':
+    case 'jpg':
+    case 'jpeg':
+    case 'gif':
+    case 'svg':
+    case 'webp':
+      return `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#10b981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>`;
+    default:
+      return `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#94a3b8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>`;
+  }
+}
+
 function renderTreeNodes(nodes, container) {
   for (const node of nodes) {
     const isDir = node.type === 'directory';
@@ -1232,7 +1273,7 @@ function renderTreeNodes(nodes, container) {
     const row = document.createElement('div');
     row.className = `tree-node ${isDir ? 'tree-folder' : 'tree-file'}`;
     row.innerHTML = `
-      <span class="tree-icon">${isDir ? '📁' : '📄'}</span>
+      <span class="tree-icon">${getVsCodeFileIcon(node.name, isDir)}</span>
       <span class="tree-name">${esc(node.name)}</span>
     `;
 
