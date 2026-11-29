@@ -21,13 +21,13 @@ const els = {
   deleteAllBtn: $('#deleteAllBtn'),
   sessionTitle: $('#sessionTitle'),
   modelSelect: $('#modelSelect'),
+  refreshModelsBtn: $('#refreshModelsBtn'),
   settingsBtn: $('#settingsBtn'),
   settingsBackdrop: $('#settingsBackdrop'),
   settingsClose: $('#settingsClose'),
   geminiStatus: $('#geminiStatus'),
   geminiMsg: $('#geminiMsg'),
-  geminiPsidInput: $('#geminiPsidInput'),
-  geminiPsidtsInput: $('#geminiPsidtsInput'),
+  geminiCookieInput: $('#geminiCookieInput'),
   geminiCookieSave: $('#geminiCookieSave'),
   geminiKeyInput: $('#geminiKeyInput'),
   geminiKeySave: $('#geminiKeySave'),
@@ -217,7 +217,7 @@ function closeSidebarMobile() {
   els.backdrop.classList.remove('show');
 }
 
-/* ---------------- model providers ---------------- */
+/* ---------------- model providers (dynamic) ---------------- */
 async function loadProviders() {
   try {
     const info = await api('/api/providers');
@@ -225,27 +225,60 @@ async function loadProviders() {
     const hint = (id, base) => {
       const w = watch[id];
       let t = base;
-      if (w && w.count > 0) t += ` · usually ~${(w.avgMs / 1000).toFixed(1)}s over ${w.count} repl${w.count === 1 ? 'y' : 'ies'}`;
-      if (w && w.flag) t += ` · NOTE: ${w.flag}`;
+      if (w && w.count > 0) t += ` · ~${(w.avgMs / 1000).toFixed(1)}s avg (${w.count} runs)`;
+      if (w && w.flag) t += ` · ${w.flag}`;
       return t;
     };
-    const opts = info.models
-      .filter((m) => m.enabled !== false)
-      .map((m) => ({ id: m.id, desc: m.desc, output: m.output || '' }));
-    els.modelSelect.innerHTML = opts
-      .map((o) => `<option value="${esc(o.id)}" title="${esc(hint(o.id, o.output || o.desc))}">${esc(o.id)} — ${esc(o.desc)}</option>`)
-      .join('');
+
+    const allModels = (info.models || []).filter((m) => m.enabled !== false);
+    const geminiModels = allModels.filter((m) => m.provider === 'gemini-web');
+    const deepseekModels = allModels.filter((m) => m.provider === 'deepseek-web');
+    const localModels = allModels.filter((m) => m.provider !== 'gemini-web' && m.provider !== 'deepseek-web');
+
+    let html = '';
+    if (geminiModels.length) {
+      html += `<optgroup label="── Google Gemini ──">`;
+      html += geminiModels.map((o) => `<option value="${esc(o.id)}" title="${esc(hint(o.id, o.output || o.desc))}">${esc(o.id)} (${esc(o.desc)})</option>`).join('');
+      html += `</optgroup>`;
+    }
+    if (deepseekModels.length) {
+      html += `<optgroup label="── DeepSeek Engine ──">`;
+      html += deepseekModels.map((o) => `<option value="${esc(o.id)}" title="${esc(hint(o.id, o.output || o.desc))}">${esc(o.id)} (${esc(o.desc)})</option>`).join('');
+      html += `</optgroup>`;
+    }
+    if (localModels.length) {
+      html += `<optgroup label="── Offline ──">`;
+      html += localModels.map((o) => `<option value="${esc(o.id)}" title="${esc(hint(o.id, o.output || o.desc))}">${esc(o.id)} — ${esc(o.desc)}</option>`).join('');
+      html += `</optgroup>`;
+    }
+
+    els.modelSelect.innerHTML = html;
     const saved = localStorage.getItem('model');
-    els.modelSelect.value = opts.some((o) => o.id === saved) ? saved : info.defaultModel;
-    if (!opts.some((o) => o.id === els.modelSelect.value)) els.modelSelect.value = 'local';
+    els.modelSelect.value = allModels.some((o) => o.id === saved) ? saved : (info.defaultModel || allModels[0]?.id || 'local');
+    if (!allModels.some((o) => o.id === els.modelSelect.value)) els.modelSelect.value = 'local';
   } catch {
-    els.modelSelect.innerHTML = '<option value="">models unavailable — retry</option>';
+    els.modelSelect.innerHTML = '<option value="">models unavailable — click refresh</option>';
     els.modelSelect.value = '';
   }
 }
+
 els.modelSelect.addEventListener('change', () => {
   localStorage.setItem('model', els.modelSelect.value);
-  toast('Model: ' + els.modelSelect.value);
+  toast('Active model: ' + els.modelSelect.value);
+});
+
+els.refreshModelsBtn?.addEventListener('click', async () => {
+  els.refreshModelsBtn.classList.add('spinning');
+  try {
+    const res = await api('/api/models/refresh', { method: 'POST' });
+    await loadProviders();
+    const count = (res.models && res.models.length) || 0;
+    toast(`Models updated dynamically (${count} available)`, 'ok');
+  } catch (e) {
+    toast('Refresh failed: ' + e.message, 'error');
+  } finally {
+    setTimeout(() => els.refreshModelsBtn.classList.remove('spinning'), 600);
+  }
 });
 
 /* ---------------- settings ---------------- */
@@ -275,8 +308,7 @@ async function refreshSettings() {
 function openSettings() {
   els.settingsBackdrop.hidden = false;
   els.dsTokenInput.value = '';
-  if (els.geminiPsidInput) els.geminiPsidInput.value = '';
-  if (els.geminiPsidtsInput) els.geminiPsidtsInput.value = '';
+  if (els.geminiCookieInput) els.geminiCookieInput.value = '';
   if (els.geminiKeyInput) els.geminiKeyInput.value = '';
   refreshSettings();
   setTimeout(() => els.dsTokenInput.focus(), 30);
@@ -293,25 +325,17 @@ els.settingsBackdrop.addEventListener('click', (e) => {
 });
 
 els.geminiCookieSave.addEventListener('click', async () => {
-  let psid = (els.geminiPsidInput.value || '').trim();
-  let psidts = (els.geminiPsidtsInput.value || '').trim();
+  let val = (els.geminiCookieInput.value || '').trim();
+  if (!val) return toast('Paste your Google cookies first', 'error');
 
-  // Strip keys if user pasted full key=value by habit
-  if (psid.startsWith('__Secure-1PSID=')) psid = psid.slice('__Secure-1PSID='.length).trim();
-  if (psidts.startsWith('__Secure-1PSIDTS=')) psidts = psidts.slice('__Secure-1PSIDTS='.length).trim();
-
-  if (!psid && !psidts) return toast('Paste at least __Secure-1PSID value first', 'error');
-
-  const parts = [];
-  if (psid) parts.push(`__Secure-1PSID=${psid}`);
-  if (psidts) parts.push(`__Secure-1PSIDTS=${psidts}`);
-  const combined = parts.join('; ');
+  if (!val.includes('=')) {
+    val = `__Secure-1PSID=${val}`;
+  }
 
   try {
-    await api('/api/settings', { method: 'POST', body: JSON.stringify({ gemini_cookies: combined }) });
-    els.geminiPsidInput.value = '';
-    els.geminiPsidtsInput.value = '';
-    toast('Google cookies formatted and saved');
+    await api('/api/settings', { method: 'POST', body: JSON.stringify({ gemini_cookies: val }) });
+    els.geminiCookieInput.value = '';
+    toast('Google cookies saved');
     await refreshSettings();
     await loadProviders();
   } catch (e) {
@@ -559,10 +583,19 @@ function messageNode(m, streaming) {
   div.innerHTML = `
     <div class="avatar">${isUser ? ICONS.user : ICONS.bot}</div>
     <div class="body">
+      ${!isUser && m.thought ? `
+        <details class="thought-block">
+          <summary class="thought-summary">
+            <span class="thought-icon"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg></span>
+            <span>Reasoning trace (${m.thought.length} chars)</span>
+          </summary>
+          <div class="thought-content">${esc(m.thought)}</div>
+        </details>
+      ` : ''}
       <div class="text">${renderMarkdown(m.content)}${streaming ? '<span class="caret"></span>' : ''}</div>
       ${m.attachments && m.attachments.length ? `<div class="attached">${m.attachments.map((a) => `<a href="${esc(a.url)}" target="_blank" rel="noopener">${ICONS.clip}<span>${esc(a.name)}</span></a>`).join('')}</div>` : ''}
       ${!streaming ? `<div class="msg-tools">
-        <button data-copy title="Copy">${ICONS.copy}</button>
+        <button data-copy title="Copy message">${ICONS.copy}</button>
         ${!isUser ? `<button data-regen title="Regenerate">${ICONS.regen}</button><button data-continue title="Continue">${ICONS.cont}</button>` : ''}
         <span class="mtime">${timeLabel(m.createdAt)}${m.model ? ' · ' + esc(String(m.model).split(':').pop()) : ''}${m.ms ? ' · ' + (m.ms / 1000).toFixed(1) + 's' : ''}</span>
       </div>` : ''}

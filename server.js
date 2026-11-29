@@ -349,7 +349,7 @@ async function handleApi(req, res, url) {
         }
 
         const modelName = (typeof data.model === 'string' && data.model.trim()) || CONFIG.default_model;
-        let replyText, modelTag, modelMs;
+        let replyText, modelTag, modelMs, modelThought;
         const g = geminiWeb.resolveModel(modelName);
         const d = deepseekWeb.resolveModel(modelName);
         if (modelName === 'local' || CONFIG.provider === 'local') {
@@ -361,6 +361,7 @@ async function handleApi(req, res, url) {
             replyText = r.text;
             modelTag = 'gemini-web:' + modelName;
             modelMs = r.ms;
+            if (r.thought) modelThought = r.thought;
             const seen = modelWatch.update(modelName, r.ms, r.text.length, now());
             if (seen.ok && seen.flag) console.log(`model-watch NOTICE [${modelName}]: ${seen.flag}`);
           } catch (e) {
@@ -374,6 +375,7 @@ async function handleApi(req, res, url) {
             replyText = r.text;
             modelTag = 'deepseek-web:' + modelName;
             modelMs = r.ms;
+            if (r.thought) modelThought = r.thought;
           } catch (e) {
             // transparent error (not silent fallback): user explicitly picked DeepSeek
             console.error('deepseek-web failed:', e.message);
@@ -386,6 +388,7 @@ async function handleApi(req, res, url) {
         }
         const botMsg = { id: id(), role: 'assistant', content: replyText, attachments: [], createdAt: now(), model: modelTag };
         if (modelMs != null) botMsg.ms = modelMs;
+        if (modelThought) botMsg.thought = modelThought;
         fresh.messages.push(botMsg);
         saveSession(fresh);
         return { userMessage: userMsg, botMessage: botMsg, session: { id: fresh.id, title: fresh.title } };
@@ -520,6 +523,29 @@ async function handleApi(req, res, url) {
       return json(res, 200, { ok, status: r.status, code });
     } catch (e) {
       return json(res, 200, { ok: false, error: e.message });
+    }
+  }
+
+  if (((parts[1] === 'providers' || parts[1] === 'models') && parts[2] === 'refresh' && method === 'POST') ||
+      (parts[1] === 'providers' && method === 'POST')) {
+    try {
+      const refreshed = await geminiWeb.refreshDynamicModels(CONFIG, (msg) => console.log(msg));
+      const dsModels = deepseekWeb.listModels();
+      const dsEnabled = deepseekWeb.isConfigured(CONFIG);
+      return json(res, 200, {
+        ok: true,
+        provider: CONFIG.provider,
+        defaultModel: CONFIG.default_model,
+        mapVersion: refreshed.version,
+        mapUpdated: refreshed.updated,
+        watch: modelWatch.readWatch(),
+        models: [
+          ...refreshed.models.map((m) => ({ id: m.id, desc: m.desc, output: m.output, provider: 'gemini-web', enabled: true })),
+          ...dsModels.map((m) => ({ id: m.id, desc: m.desc, output: m.output, provider: 'deepseek-web', enabled: dsEnabled }))
+        ]
+      });
+    } catch (e) {
+      return json(res, 500, { ok: false, error: e.message });
     }
   }
 
