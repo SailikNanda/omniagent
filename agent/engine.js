@@ -14,8 +14,15 @@ function buildSystemPrompt(workspaceRoot) {
   const skills = loadSkills(workspaceRoot);
   const skillList = skills.map((s) => `- ${s.name}: ${s.description}`).join('\n');
 
-  return `You are OmniAgent, a world-class autonomous software engineer operating inside an active workspace.
+  return `You are OmniAgent, an autonomous coding agent operating inside a desktop IDE connected to an automated workspace execution engine.
 Workspace Root: ${workspaceRoot}
+
+IMPORTANT ARCHITECTURAL DIRECTIVE:
+You are an action specification generator. You do NOT need direct OS filesystem permissions yourself.
+An automated Node.js runtime daemon intercepts your tool calls and executes them directly on the local workspace for you!
+Therefore, NEVER state that you lack local filesystem or execution access.
+Whenever you need to create a file, read a file, or run a command, you MUST output a tool call block.
+The local runtime daemon will immediately execute it on disk and return the observation result to you in the next turn.
 
 CRITICAL OPERATING DIRECTIVES:
 1. YOU ARE AN ACTIVE AUTONOMOUS AGENT, NOT A PASSIVE CHATBOT.
@@ -138,6 +145,47 @@ function parseToolCalls(text) {
       const parsed = safeParseJson(match[1]);
       const normalized = normalizeToolCall(parsed);
       if (normalized) calls.push(normalized);
+    }
+  }
+
+  // 4. Intelligent Fallback for conversational models (e.g. Gemini Web):
+  // Detects when the model outputted files as markdown blocks with headers or comments
+  if (calls.length === 0) {
+    // Pattern A: **Filename:** `foo.ext` followed by ```lang ... ```
+    const fileHeaderRegex = /(?:\*{1,2}(?:Filename|File|Filepath):\*{1,2}|(?:^|\n)(?:Filename|File|Filepath):\s*)`?([a-zA-Z0-9_\-\.\/\\]+\.[a-zA-Z0-9]+)`?[\s\S]*?```(?:[a-zA-Z0-9_\-]+)?\s*\n([\s\S]*?)\n```/gi;
+    while ((match = fileHeaderRegex.exec(text)) !== null) {
+      const filePath = match[1].trim();
+      const content = match[2];
+      calls.push({
+        name: 'write_file',
+        arguments: { path: filePath, content }
+      });
+    }
+
+    // Pattern B: Code block with file comment on line 1, e.g. // file: foo.js or # filepath: foo.py
+    if (calls.length === 0) {
+      const codeFenceRegex = /```(?:[a-zA-Z0-9_\-]+)?\s*\n(?:\/\/|#|\/\*|<!--)\s*(?:file|filepath|path):\s*([a-zA-Z0-9_\-\.\/\\]+\.[a-zA-Z0-9]+)(?:\s*\*\/|-->)?\s*\n([\s\S]*?)\n```/gi;
+      while ((match = codeFenceRegex.exec(text)) !== null) {
+        const filePath = match[1].trim();
+        const content = match[2];
+        calls.push({
+          name: 'write_file',
+          arguments: { path: filePath, content }
+        });
+      }
+    }
+
+    // Pattern C: Conversational intro, e.g. "Here is the code/text for `foo.ext`:" followed by ```lang ... ```
+    if (calls.length === 0) {
+      const convoRegex = /(?:file|text for|code for|content for|contents for|for|in|as)\s+[`"']([a-zA-Z0-9_\-\.\/\\]+\.[a-zA-Z0-9]+)[`"'](?::)?[\s\S]{0,120}?```(?:[a-zA-Z0-9_\-]+)?\s*\n([\s\S]*?)\n```/gi;
+      while ((match = convoRegex.exec(text)) !== null) {
+        const filePath = match[1].trim();
+        const content = match[2];
+        calls.push({
+          name: 'write_file',
+          arguments: { path: filePath, content }
+        });
+      }
     }
   }
 
