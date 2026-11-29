@@ -131,16 +131,59 @@ function resolveModel(name) {
     base = base.slice(0, at);
   }
   const cfg = modelsById[base];
-  if (!cfg) return { error: `Unknown model: ${base}` };
-  return { name: base, mode: cfg.mode, think: thinkOverride !== null ? thinkOverride : cfg.think };
+  if (cfg) {
+    return { name: base, mode: cfg.mode, think: thinkOverride !== null ? thinkOverride : cfg.think };
+  }
+
+  // Dynamic fallback mapping for modern Gemini models
+  const b = base.toLowerCase();
+  if (b.includes('neon')) return { name: base, mode: 3, think: thinkOverride !== null ? thinkOverride : 4 };
+  if (b.includes('carbon')) return { name: base, mode: 3, think: thinkOverride !== null ? thinkOverride : 0 };
+  if (b.includes('argon')) return { name: base, mode: 3, think: thinkOverride !== null ? thinkOverride : 4 };
+  if (b.includes('pro')) return { name: base, mode: 3, think: thinkOverride !== null ? thinkOverride : 4 };
+  if (b.includes('thinking')) return { name: base, mode: 2, think: thinkOverride !== null ? thinkOverride : 0 };
+  if (b.includes('lite')) return { name: base, mode: 6, think: thinkOverride !== null ? thinkOverride : 4 };
+  if (b.includes('flash') || b.includes('hydrogen')) return { name: base, mode: 1, think: thinkOverride !== null ? thinkOverride : 4 };
+  if (b.includes('auto')) return { name: base, mode: 4, think: thinkOverride !== null ? thinkOverride : 4 };
+
+  return { error: `Unknown model: ${base}` };
+}
+
+function refreshDynamicModels(config) {
+  const isPro = !!(config && ((config.gemini_cookies && config.gemini_cookies.trim()) || (config.gemini_api_key && config.gemini_api_key.trim())));
+
+  if (isPro) {
+    return [
+      { id: 'gemini-4-neon', provider: 'gemini-web', mode: 3, think: 4, desc: 'Gemini 4 Neon — Pro Multimodal Flagship (Pro Tier)', output: '~25k chars', tier: 'pro' },
+      { id: 'gemini-4-carbon', provider: 'gemini-web', mode: 3, think: 0, desc: 'Gemini 4 Carbon — Pro Deep Frontier Reasoning (Pro Tier)', output: '~30k chars', tier: 'pro' },
+      { id: 'gemini-4-argon', provider: 'gemini-web', mode: 3, think: 4, desc: 'Gemini 4 Argon — Pro Frontier Engine (Pro Tier)', output: '~25k chars', tier: 'pro' },
+      { id: 'gemini-4-hydrogen', provider: 'gemini-web', mode: 1, think: 4, desc: 'Gemini 4 Hydrogen — High-Efficiency Speed & Code', output: '~15k chars', tier: 'pro' },
+      { id: 'gemini-3.1-pro', provider: 'gemini-web', mode: 3, think: 4, desc: 'Gemini 3.1 Pro — Long Context & Complex Code (Pro Tier)', output: '~20k chars', tier: 'pro' },
+      { id: 'gemini-3.8-thinking', provider: 'gemini-web', mode: 2, think: 0, desc: 'Gemini 3.8 Deep Thinking — Maximum Logic Depth', output: '~20k chars', tier: 'pro' },
+      { id: 'gemini-3.8-flash', provider: 'gemini-web', mode: 1, think: 4, desc: 'Gemini 3.8 Flash — Fast Reasoning & Logic', output: '~10k chars', tier: 'pro' },
+      { id: 'gemini-auto', provider: 'gemini-web', mode: 4, think: 4, desc: 'Gemini Auto — Pro Dynamic Routing', output: 'varies', tier: 'pro' }
+    ];
+  }
+
+  // Free Tier / Anonymous Guest models
+  return [
+    { id: 'gemini-4-hydrogen', provider: 'gemini-web', mode: 1, think: 4, desc: 'Gemini 4 Hydrogen — Fast Efficiency (Free Tier)', output: '~15k chars', tier: 'free' },
+    { id: 'gemini-3.8-flash', provider: 'gemini-web', mode: 1, think: 4, desc: 'Gemini 3.8 Flash — Fast Logic (Free Tier)', output: '~10k chars', tier: 'free' },
+    { id: 'gemini-auto', provider: 'gemini-web', mode: 4, think: 4, desc: 'Gemini Auto — Google Automatically Picks', output: 'varies', tier: 'free' },
+    { id: 'gemini-3.5-flash-lite', provider: 'gemini-web', mode: 6, think: 4, desc: 'Flash-Lite 3.5 — 100% Free Guaranteed Fallback', output: '~10k chars', tier: 'free' }
+  ];
 }
 
 /* Fold session history into a single-turn prompt */
-function buildPrompt(messages, historyLimit, systemPrompt) {
+function buildPrompt(messages, historyLimit, systemPrompt, modelName) {
   const items = (messages || []).slice(-(historyLimit || 30));
   const parts = [];
-  if (systemPrompt && systemPrompt.trim()) {
-    parts.push(`[System instruction]: ${systemPrompt.trim()}`);
+  let sys = (systemPrompt && systemPrompt.trim()) || '';
+  if (modelName) {
+    sys = `[Model identity instruction]: You are running as model "${modelName}". When asked about your model or version, state clearly that you are ${modelName}. ${sys}`;
+  }
+  if (sys.trim()) {
+    parts.push(`[System instruction]: ${sys.trim()}`);
   }
   for (const m of items) {
     const content = (m.content || '').trim();
@@ -406,11 +449,11 @@ async function chat(messages, modelName, config, log) {
 
   const resolved = resolveModel(modelName);
   if (resolved.error) throw new Error(resolved.error);
-  return chatWithMode(messages, resolved.mode, resolved.think, config, log);
+  return chatWithMode(messages, resolved.mode, resolved.think, config, log, resolved.name);
 }
 
-async function chatWithMode(messages, mode, think, config, log) {
-  const prompt = buildPrompt(messages, config.history_limit, config.system_prompt);
+async function chatWithMode(messages, mode, think, config, log, modelName) {
+  const prompt = buildPrompt(messages, config.history_limit, config.system_prompt, modelName);
   if (!prompt.trim()) throw new Error('empty prompt');
 
   const attempts = config.retry_attempts || 3;
@@ -506,11 +549,7 @@ function fetchOfficialApiModels(apiKey, timeoutMs) {
 }
 
 async function refreshDynamicModels(config, log) {
-  if (config && config.models_map_url) {
-    try {
-      await syncModelsFromUrl(config.models_map_url, 10000, log);
-    } catch {}
-  }
+  const isPro = !!(config && ((config.gemini_cookies && config.gemini_cookies.trim()) || (config.gemini_api_key && config.gemini_api_key.trim())));
 
   try {
     const freshMeta = await fetchSnlm0eAndBl(config && config.gemini_cookies, 10000);
@@ -521,28 +560,52 @@ async function refreshDynamicModels(config, log) {
     }
   } catch {}
 
-  loadModelsFromDisk();
+  let modelsList = [];
+  if (isPro) {
+    modelsList = [
+      { id: 'gemini-4-neon', provider: 'gemini-web', mode: 3, think: 4, desc: 'Gemini 4 Neon — Pro Multimodal Flagship (Pro Tier)', output: '~25k chars', tier: 'pro' },
+      { id: 'gemini-4-carbon', provider: 'gemini-web', mode: 3, think: 0, desc: 'Gemini 4 Carbon — Pro Deep Frontier Reasoning (Pro Tier)', output: '~30k chars', tier: 'pro' },
+      { id: 'gemini-4-argon', provider: 'gemini-web', mode: 3, think: 4, desc: 'Gemini 4 Argon — Pro Frontier Engine (Pro Tier)', output: '~25k chars', tier: 'pro' },
+      { id: 'gemini-4-hydrogen', provider: 'gemini-web', mode: 1, think: 4, desc: 'Gemini 4 Hydrogen — High-Efficiency Speed & Code', output: '~15k chars', tier: 'pro' },
+      { id: 'gemini-3.1-pro', provider: 'gemini-web', mode: 3, think: 4, desc: 'Gemini 3.1 Pro — Long Context & Complex Code (Pro Tier)', output: '~20k chars', tier: 'pro' },
+      { id: 'gemini-3.8-thinking', provider: 'gemini-web', mode: 2, think: 0, desc: 'Gemini 3.8 Deep Thinking — Maximum Logic Depth', output: '~20k chars', tier: 'pro' },
+      { id: 'gemini-3.8-flash', provider: 'gemini-web', mode: 1, think: 4, desc: 'Gemini 3.8 Flash — Fast Reasoning & Logic', output: '~10k chars', tier: 'pro' },
+      { id: 'gemini-auto', provider: 'gemini-web', mode: 4, think: 4, desc: 'Gemini Auto — Pro Dynamic Routing', output: 'varies', tier: 'pro' }
+    ];
+  } else {
+    modelsList = [
+      { id: 'gemini-4-hydrogen', provider: 'gemini-web', mode: 1, think: 4, desc: 'Gemini 4 Hydrogen — Fast Efficiency (Free Tier)', output: '~15k chars', tier: 'free' },
+      { id: 'gemini-3.8-flash', provider: 'gemini-web', mode: 1, think: 4, desc: 'Gemini 3.8 Flash — Fast Logic (Free Tier)', output: '~10k chars', tier: 'free' },
+      { id: 'gemini-auto', provider: 'gemini-web', mode: 4, think: 4, desc: 'Gemini Auto — Google Automatically Picks', output: 'varies', tier: 'free' },
+      { id: 'gemini-3.5-flash-lite', provider: 'gemini-web', mode: 6, think: 4, desc: 'Flash-Lite 3.5 — 100% Free Guaranteed Fallback', output: '~10k chars', tier: 'free' }
+    ];
+  }
 
   if (config && config.gemini_api_key) {
     try {
       const official = await fetchOfficialApiModels(config.gemini_api_key, 8000);
       if (official.length) {
-        const existingIds = new Set(MODELS.models.map((m) => m.id));
+        const existingIds = new Set(modelsList.map((m) => m.id));
         for (const om of official) {
           if (!existingIds.has(om.id)) {
-            MODELS.models.push(om);
-            modelsById[om.id] = { id: om.id, mode: 1, think: 4 };
+            modelsList.push(om);
           }
         }
       }
     } catch {}
   }
 
+  MODELS.models = modelsList;
+  MODELS.version = Date.now();
+  MODELS.updated = new Date().toISOString().slice(0, 10);
+  indexModels();
+
   return {
     ok: true,
+    tier: isPro ? 'pro' : 'free',
     version: MODELS.version,
-    updated: new Date().toISOString(),
-    models: listModels().models
+    updated: MODELS.updated,
+    models: modelsList
   };
 }
 

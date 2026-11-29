@@ -27,7 +27,8 @@ const els = {
   settingsClose: $('#settingsClose'),
   geminiStatus: $('#geminiStatus'),
   geminiMsg: $('#geminiMsg'),
-  geminiCookieInput: $('#geminiCookieInput'),
+  geminiPsidInput: $('#geminiPsidInput'),
+  geminiPsidtsInput: $('#geminiPsidtsInput'),
   geminiCookieSave: $('#geminiCookieSave'),
   geminiKeyInput: $('#geminiKeyInput'),
   geminiKeySave: $('#geminiKeySave'),
@@ -308,7 +309,8 @@ async function refreshSettings() {
 function openSettings() {
   els.settingsBackdrop.hidden = false;
   els.dsTokenInput.value = '';
-  if (els.geminiCookieInput) els.geminiCookieInput.value = '';
+  if (els.geminiPsidInput) els.geminiPsidInput.value = '';
+  if (els.geminiPsidtsInput) els.geminiPsidtsInput.value = '';
   if (els.geminiKeyInput) els.geminiKeyInput.value = '';
   refreshSettings();
   setTimeout(() => els.dsTokenInput.focus(), 30);
@@ -325,17 +327,25 @@ els.settingsBackdrop.addEventListener('click', (e) => {
 });
 
 els.geminiCookieSave.addEventListener('click', async () => {
-  let val = (els.geminiCookieInput.value || '').trim();
-  if (!val) return toast('Paste your Google cookies first', 'error');
+  let psid = (els.geminiPsidInput ? els.geminiPsidInput.value : '').trim();
+  let psidts = (els.geminiPsidtsInput ? els.geminiPsidtsInput.value : '').trim();
 
-  if (!val.includes('=')) {
-    val = `__Secure-1PSID=${val}`;
-  }
+  // Strip keys if user pasted full key=value by habit
+  if (psid.startsWith('__Secure-1PSID=')) psid = psid.slice('__Secure-1PSID='.length).trim();
+  if (psidts.startsWith('__Secure-1PSIDTS=')) psidts = psidts.slice('__Secure-1PSIDTS='.length).trim();
+
+  if (!psid && !psidts) return toast('Paste at least __Secure-1PSID value first', 'error');
+
+  const parts = [];
+  if (psid) parts.push(`__Secure-1PSID=${psid}`);
+  if (psidts) parts.push(`__Secure-1PSIDTS=${psidts}`);
+  const combined = parts.join('; ');
 
   try {
-    await api('/api/settings', { method: 'POST', body: JSON.stringify({ gemini_cookies: val }) });
-    els.geminiCookieInput.value = '';
-    toast('Google cookies saved');
+    await api('/api/settings', { method: 'POST', body: JSON.stringify({ gemini_cookies: combined }) });
+    if (els.geminiPsidInput) els.geminiPsidInput.value = '';
+    if (els.geminiPsidtsInput) els.geminiPsidtsInput.value = '';
+    toast('Google cookies saved — click ↻ Refresh Models', 'ok');
     await refreshSettings();
     await loadProviders();
   } catch (e) {

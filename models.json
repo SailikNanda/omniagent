@@ -1,17 +1,72 @@
 {
-  "version": 10,
+  "version": 1795947490495,
   "updated": "2026-11-29",
-  "source": "Modern Gemini 4, Gemini 3.8 & DeepSeek V4 roster with auth & anonymous support",
+  "tier": "free",
+  "source": "Dynamic Google Free/Guest Tier",
   "models": [
-    { "id": "gemini-4-hydrogen", "provider": "gemini-web", "mode": 1, "think": 4, "desc": "Gemini 4 Hydrogen — High-efficiency coding & agentic speed", "output": "~15k chars" },
-    { "id": "gemini-3.8-flash", "provider": "gemini-web", "mode": 1, "think": 4, "desc": "Gemini 3.8 Flash — Fast reasoning & logic", "output": "~10k chars" },
-    { "id": "gemini-3.8-thinking", "provider": "gemini-web", "mode": 2, "think": 0, "desc": "Gemini 3.8 Deep Thinking — Maximum reasoning depth", "output": "~20k chars" },
-    { "id": "gemini-3.1-pro", "provider": "gemini-web", "mode": 3, "think": 4, "desc": "Gemini Pro — Advanced frontier model (needs Google Cookie or API Key)", "output": "~20k chars" },
-    { "id": "gemini-auto", "provider": "gemini-web", "mode": 4, "think": 4, "desc": "Gemini Auto — Google dynamically picks (free/pro)", "output": "varies" },
-    { "id": "gemini-3.5-flash-lite", "provider": "gemini-web", "mode": 6, "think": 4, "desc": "Flash-Lite — 100% Free guaranteed fallback", "output": "~10k chars" },
-    { "id": "deepseek-flash", "provider": "deepseek-web", "desc": "DeepSeek V4.1 Flash — Fast 1M context MoE", "output": "varies" },
-    { "id": "deepseek-v4-pro", "provider": "deepseek-web", "desc": "DeepSeek V4 Pro — Heavy coding & deep reasoning", "output": "varies" },
-    { "id": "deepseek-chat", "provider": "deepseek-web", "desc": "DeepSeek Chat — Standard conversation", "output": "varies" },
-    { "id": "deepseek-reasoner", "provider": "deepseek-web", "desc": "DeepSeek Reasoner — Chain of thought reasoning", "output": "varies" }
+    {
+      "id": "gemini-4-hydrogen",
+      "desc": "Gemini 4 Hydrogen — Fast Efficiency (Free Tier)",
+      "output": "~15k chars",
+      "provider": "gemini-web",
+      "enabled": true,
+      "tier": "free"
+    },
+    {
+      "id": "gemini-3.8-flash",
+      "desc": "Gemini 3.8 Flash — Fast Logic (Free Tier)",
+      "output": "~10k chars",
+      "provider": "gemini-web",
+      "enabled": true,
+      "tier": "free"
+    },
+    {
+      "id": "gemini-auto",
+      "desc": "Gemini Auto — Google Automatically Picks",
+      "output": "varies",
+      "provider": "gemini-web",
+      "enabled": true,
+      "tier": "free"
+    },
+    {
+      "id": "gemini-3.5-flash-lite",
+      "desc": "Flash-Lite 3.5 — 100% Free Guaranteed Fallback",
+      "output": "~10k chars",
+      "provider": "gemini-web",
+      "enabled": true,
+      "tier": "free"
+    },
+    {
+      "id": "deepseek-v4-pro",
+      "desc": "DeepSeek V4 Pro — Heavy Coding & Reasoning",
+      "output": "varies",
+      "provider": "deepseek-web",
+      "enabled": true,
+      "tier": "pro"
+    },
+    {
+      "id": "deepseek-flash",
+      "desc": "DeepSeek V4.1 Flash — Fast 1M Context MoE",
+      "output": "varies",
+      "provider": "deepseek-web",
+      "enabled": true,
+      "tier": "pro"
+    },
+    {
+      "id": "deepseek-chat",
+      "desc": "DeepSeek Chat — Standard Conversation",
+      "output": "varies",
+      "provider": "deepseek-web",
+      "enabled": true,
+      "tier": "pro"
+    },
+    {
+      "id": "deepseek-reasoner",
+      "desc": "DeepSeek Reasoner — Chain of Thought",
+      "output": "varies",
+      "provider": "deepseek-web",
+      "enabled": true,
+      "tier": "pro"
+    }
   ]
 }

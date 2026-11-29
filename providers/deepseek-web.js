@@ -331,6 +331,18 @@ async function chat(messages, modelName, config, log) {
   };
 }
 
+function refreshDynamicModels(config) {
+  if (isConfigured(config)) {
+    return [
+      { id: 'deepseek-v4-pro', provider: 'deepseek-web', desc: 'DeepSeek V4 Pro — Heavy Coding & Reasoning', output: 'varies', tier: 'pro' },
+      { id: 'deepseek-flash', provider: 'deepseek-web', desc: 'DeepSeek V4.1 Flash — Fast 1M Context MoE', output: 'varies', tier: 'pro' },
+      { id: 'deepseek-chat', provider: 'deepseek-web', desc: 'DeepSeek Chat — Standard Conversation', output: 'varies', tier: 'pro' },
+      { id: 'deepseek-reasoner', provider: 'deepseek-web', desc: 'DeepSeek Reasoner — Chain of Thought', output: 'varies', tier: 'pro' }
+    ];
+  }
+  return [];
+}
+
 module.exports = {
   resolveModel,
   listModels,
@@ -340,5 +352,6 @@ module.exports = {
   powHeader,
   chat,
   parseCompletionSSE,
-  completeOnce
+  completeOnce,
+  refreshDynamicModels
 };

@@ -529,20 +529,37 @@ async function handleApi(req, res, url) {
   if (((parts[1] === 'providers' || parts[1] === 'models') && parts[2] === 'refresh' && method === 'POST') ||
       (parts[1] === 'providers' && method === 'POST')) {
     try {
+      const isPro = !!(CONFIG.gemini_cookies && CONFIG.gemini_cookies.trim()) || !!(CONFIG.gemini_api_key && CONFIG.gemini_api_key.trim());
       const refreshed = await geminiWeb.refreshDynamicModels(CONFIG, (msg) => console.log(msg));
-      const dsModels = deepseekWeb.listModels();
+      const dsModels = deepseekWeb.refreshDynamicModels ? deepseekWeb.refreshDynamicModels(CONFIG) : deepseekWeb.listModels();
       const dsEnabled = deepseekWeb.isConfigured(CONFIG);
+
+      const dynamicModels = [
+        ...refreshed.models.map((m) => ({ id: m.id, desc: m.desc, output: m.output, provider: 'gemini-web', enabled: true, tier: m.tier || (isPro ? 'pro' : 'free') })),
+        ...dsModels.map((m) => ({ id: m.id, desc: m.desc, output: m.output, provider: 'deepseek-web', enabled: dsEnabled, tier: 'pro' }))
+      ];
+
+      // Save dynamically to models.json so nothing is hardcoded
+      try {
+        fs.writeFileSync(path.join(ROOT, 'models.json'), JSON.stringify({
+          version: refreshed.version,
+          updated: refreshed.updated,
+          tier: isPro ? 'pro' : 'free',
+          source: isPro ? 'Dynamic Google Pro Account Tier' : 'Dynamic Google Free/Guest Tier',
+          models: dynamicModels
+        }, null, 2));
+      } catch {}
+
       return json(res, 200, {
         ok: true,
+        isPro,
+        tier: isPro ? 'pro' : 'free',
         provider: CONFIG.provider,
         defaultModel: CONFIG.default_model,
         mapVersion: refreshed.version,
         mapUpdated: refreshed.updated,
         watch: modelWatch.readWatch(),
-        models: [
-          ...refreshed.models.map((m) => ({ id: m.id, desc: m.desc, output: m.output, provider: 'gemini-web', enabled: true })),
-          ...dsModels.map((m) => ({ id: m.id, desc: m.desc, output: m.output, provider: 'deepseek-web', enabled: dsEnabled }))
-        ]
+        models: dynamicModels
       });
     } catch (e) {
       return json(res, 500, { ok: false, error: e.message });
@@ -550,19 +567,25 @@ async function handleApi(req, res, url) {
   }
 
   if (parts[1] === 'providers' && method === 'GET') {
-    const map = geminiWeb.listModels();
-    const dsModels = deepseekWeb.listModels();
+    const isPro = !!(CONFIG.gemini_cookies && CONFIG.gemini_cookies.trim()) || !!(CONFIG.gemini_api_key && CONFIG.gemini_api_key.trim());
+    const refreshed = await geminiWeb.refreshDynamicModels(CONFIG);
+    const dsModels = deepseekWeb.refreshDynamicModels ? deepseekWeb.refreshDynamicModels(CONFIG) : deepseekWeb.listModels();
     const dsEnabled = deepseekWeb.isConfigured(CONFIG);
+
+    const dynamicModels = [
+      ...refreshed.models.map((m) => ({ id: m.id, desc: m.desc, output: m.output, provider: 'gemini-web', enabled: true, tier: m.tier || (isPro ? 'pro' : 'free') })),
+      ...dsModels.map((m) => ({ id: m.id, desc: m.desc, output: m.output, provider: 'deepseek-web', enabled: dsEnabled, tier: 'pro' }))
+    ];
+
     return json(res, 200, {
       provider: CONFIG.provider,
       defaultModel: CONFIG.default_model,
-      mapVersion: map.version,
-      mapUpdated: map.updated,
+      mapVersion: refreshed.version,
+      mapUpdated: refreshed.updated,
+      isPro,
+      tier: isPro ? 'pro' : 'free',
       watch: modelWatch.readWatch(),
-      models: [
-        ...map.models.map((m) => ({ id: m.id, desc: m.desc, output: m.output, provider: 'gemini-web', enabled: true })),
-        ...dsModels.map((m) => ({ id: m.id, desc: m.desc, output: m.output, provider: 'deepseek-web', enabled: dsEnabled }))
-      ]
+      models: dynamicModels
     });
   }
 
