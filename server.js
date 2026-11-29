@@ -9,6 +9,11 @@ const DATA = path.join(ROOT, 'data');
 const geminiWeb = require('./providers/gemini-web');
 const deepseekWeb = require('./providers/deepseek-web');
 const modelWatch = require('./providers/model-watch');
+const fsTools = require('./agent/tools/fs');
+const terminalTools = require('./agent/tools/terminal');
+const gitTools = require('./agent/tools/git');
+const agentEngine = require('./agent/engine');
+const WORKSPACE_ROOT = ROOT;
 
 /* ---------------- app config (created with defaults on first run) ---------------- */
 const CONFIG_PATH = path.join(ROOT, 'config.json');
@@ -269,6 +274,21 @@ function serveUpload(req, res, name) {
   fs.createReadStream(file).pipe(res);
 }
 
+function serveWorkspacePreview(req, res, pathname) {
+  let rel;
+  try {
+    rel = decodeURIComponent(pathname);
+  } catch {
+    return json(res, 400, { error: 'bad path' });
+  }
+  if (!rel || rel === '/') rel = 'index.html';
+  const file = path.normalize(path.join(WORKSPACE_ROOT, rel));
+  if (!file.startsWith(WORKSPACE_ROOT)) return json(res, 403, { error: 'forbidden' });
+  if (!fs.existsSync(file) || !fs.statSync(file).isFile()) return json(res, 404, { error: 'preview file not found' });
+  res.writeHead(200, { 'Content-Type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream' });
+  fs.createReadStream(file).pipe(res);
+}
+
 function maskToken(t) {
   t = String(t || '');
   if (t.length <= 8) return t ? '****' : '';
@@ -289,6 +309,85 @@ async function handleApi(req, res, url) {
   const parts = url.pathname.split('/').filter(Boolean);
   const method = req.method;
 
+  /* --- Workspace API --- */
+  if (parts[1] === 'workspace' && parts[2] === 'tree' && method === 'GET') {
+    const sub = url.searchParams.get('dir') || '';
+    const recursive = url.searchParams.get('recursive') !== 'false';
+    const depth = parseInt(url.searchParams.get('depth') || '4', 10);
+    return json(res, 200, fsTools.listDir(WORKSPACE_ROOT, sub, recursive, depth));
+  }
+
+  if (parts[1] === 'workspace' && parts[2] === 'file') {
+    if (method === 'GET') {
+      const p = url.searchParams.get('path');
+      if (!p) return json(res, 400, { error: 'path required' });
+      const start = url.searchParams.get('startLine');
+      const end = url.searchParams.get('endLine');
+      return json(res, 200, fsTools.readFile(WORKSPACE_ROOT, p, start, end));
+    }
+    if (method === 'POST') {
+      const body = await readBody(req);
+      let data = {};
+      try { data = JSON.parse(body.toString('utf8') || '{}'); } catch {}
+      if (!data.path) return json(res, 400, { error: 'path required' });
+      return json(res, 200, fsTools.writeFile(WORKSPACE_ROOT, data.path, data.content || '', data.overwrite !== false));
+    }
+    if (method === 'DELETE') {
+      const p = url.searchParams.get('path');
+      if (!p) return json(res, 400, { error: 'path required' });
+      return json(res, 200, fsTools.deleteFile(WORKSPACE_ROOT, p));
+    }
+  }
+
+  if (parts[1] === 'workspace' && parts[2] === 'search' && method === 'GET') {
+    const q = url.searchParams.get('query') || '';
+    if (!q) return json(res, 400, { error: 'query required' });
+    const dir = url.searchParams.get('dir') || '';
+    return json(res, 200, fsTools.searchFiles(WORKSPACE_ROOT, q, dir));
+  }
+
+  /* --- Terminal API --- */
+  if (parts[1] === 'terminal' && parts[2] === 'run' && method === 'POST') {
+    const body = await readBody(req);
+    let data = {};
+    try { data = JSON.parse(body.toString('utf8') || '{}'); } catch {}
+    if (!data.command) return json(res, 400, { error: 'command required' });
+    const r = await terminalTools.runCommand({
+      command: data.command,
+      cwd: WORKSPACE_ROOT,
+      timeoutMs: data.timeoutMs || 30000,
+      isBackground: !!data.isBackground
+    });
+    return json(res, 200, r);
+  }
+
+  if (parts[1] === 'terminal' && parts[2] === 'tasks') {
+    if (method === 'GET' && parts.length === 3) {
+      return json(res, 200, { tasks: terminalTools.listTasks() });
+    }
+    if (method === 'POST' && parts.length === 5 && parts[4] === 'kill') {
+      return json(res, 200, terminalTools.killTask(parts[3]));
+    }
+  }
+
+  /* --- Git API --- */
+  if (parts[1] === 'git' && parts[2] === 'status' && method === 'GET') {
+    return json(res, 200, await gitTools.gitStatus(WORKSPACE_ROOT));
+  }
+  if (parts[1] === 'git' && parts[2] === 'diff' && method === 'GET') {
+    return json(res, 200, await gitTools.gitDiff(WORKSPACE_ROOT, url.searchParams.get('file') || ''));
+  }
+  if (parts[1] === 'git' && parts[2] === 'commit' && method === 'POST') {
+    const body = await readBody(req);
+    let data = {};
+    try { data = JSON.parse(body.toString('utf8') || '{}'); } catch {}
+    return json(res, 200, await gitTools.gitCommit(WORKSPACE_ROOT, data.message));
+  }
+  if (parts[1] === 'git' && parts[2] === 'log' && method === 'GET') {
+    return json(res, 200, await gitTools.gitLog(WORKSPACE_ROOT, parseInt(url.searchParams.get('limit') || '10', 10)));
+  }
+
+  /* --- Sessions API --- */
   if (parts[1] === 'sessions' && method === 'GET' && parts.length === 2) {
     return json(res, 200, { sessions: listSessions() });
   }
@@ -357,7 +456,37 @@ async function handleApi(req, res, url) {
         const isDeepSeek = modelName.toLowerCase().startsWith('deepseek') || (d && !d.error && (g && g.error));
         const isGemini = modelName.toLowerCase().startsWith('gemini') || (g && !g.error && (d && d.error));
 
-        if (modelName === 'local' || CONFIG.provider === 'local') {
+        let agentTrace = null;
+        let turnCount = 1;
+
+        if (data.agentMode || CONFIG.mode === 'agent') {
+          try {
+            const callModel = async (convMessages, systemPrompt) => {
+              const customConfig = { ...runtimeConfig, system_prompt: systemPrompt };
+              if (isDeepSeek) {
+                return await deepseekWeb.chat(convMessages, modelName, customConfig);
+              } else {
+                return await geminiWeb.chat(convMessages, modelName, customConfig);
+              }
+            };
+
+            const loopResult = await agentEngine.runAgentLoop({
+              messages: fresh.messages,
+              workspaceRoot: WORKSPACE_ROOT,
+              callModel
+            });
+
+            replyText = loopResult.reply || 'Task completed.';
+            if (loopResult.thought) modelThought = loopResult.thought;
+            agentTrace = loopResult.trace;
+            turnCount = loopResult.turnCount;
+            modelTag = (isDeepSeek ? 'deepseek-agent:' : 'gemini-agent:') + modelName;
+          } catch (e) {
+            console.error('Agent loop failed:', e.message);
+            replyText = 'Agent error: ' + e.message;
+            modelTag = 'agent-error';
+          }
+        } else if (modelName === 'local' || CONFIG.provider === 'local') {
           replyText = botReply(content, attachments);
           modelTag = 'local';
         } else if (isDeepSeek) {
@@ -394,6 +523,10 @@ async function handleApi(req, res, url) {
         const botMsg = { id: id(), role: 'assistant', content: replyText, attachments: [], createdAt: now(), model: modelTag };
         if (modelMs != null) botMsg.ms = modelMs;
         if (modelThought) botMsg.thought = modelThought;
+        if (agentTrace) {
+          botMsg.agentTrace = agentTrace;
+          botMsg.turnCount = turnCount;
+        }
         fresh.messages.push(botMsg);
         saveSession(fresh);
         return { userMessage: userMsg, botMessage: botMsg, session: { id: fresh.id, title: fresh.title } };
@@ -615,6 +748,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (url.pathname.startsWith('/api/')) return await handleApi(req, res, url);
     if (url.pathname.startsWith('/uploads/')) return serveUpload(req, res, url.pathname.slice('/uploads/'.length));
+    if (url.pathname.startsWith('/preview/')) return serveWorkspacePreview(req, res, url.pathname.slice('/preview/'.length));
     if (req.method === 'GET') return serveStatic(req, res, url.pathname);
     return json(res, 405, { error: 'method not allowed' });
   } catch (err) {

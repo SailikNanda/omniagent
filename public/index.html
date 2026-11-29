@@ -14,7 +14,7 @@
   <script>
     try { document.documentElement.dataset.theme = localStorage.getItem('theme') || 'dark'; } catch (e) {}
   </script>
-  <link rel="stylesheet" href="/style.css?v=26" />
+  <link rel="stylesheet" href="/style.css?v=27" />
 </head>
 <body>
   <div class="app">
@@ -31,22 +31,70 @@
         </button>
       </div>
 
-      <div class="search-container">
-        <svg class="search-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-        <input type="search" id="searchInput" placeholder="Search chats..." autocomplete="off" />
-      </div>
-
-      <div class="session-scroll-area">
-        <div class="sidebar-section-title" id="listLabel">Recent</div>
-        <ul class="session-list" id="sessionList"></ul>
-        <div class="search-results" id="searchResults" hidden></div>
-      </div>
-
-      <div class="sidebar-footer">
-        <span class="stats-text" id="stats"></span>
-        <button class="icon-btn danger-btn" id="deleteAllBtn" title="Clear all chat history">
-          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+      <!-- Sidebar Navigation Switcher (Chats / Explorer / Git) -->
+      <div class="sidebar-nav-tabs">
+        <button class="sidebar-tab-btn active" id="tabChatsBtn" data-view="chats">
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          <span>Chats</span>
         </button>
+        <button class="sidebar-tab-btn" id="tabExplorerBtn" data-view="explorer">
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+          <span>Files</span>
+        </button>
+        <button class="sidebar-tab-btn" id="tabGitBtn" data-view="git">
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><line x1="6" y1="9" x2="6" y2="21"/></svg>
+          <span>Git</span>
+        </button>
+      </div>
+
+      <!-- View 1: Chats View -->
+      <div class="sidebar-view active" id="chatsView">
+        <div class="search-container">
+          <svg class="search-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <input type="search" id="searchInput" placeholder="Search chats..." autocomplete="off" />
+        </div>
+
+        <div class="session-scroll-area">
+          <div class="sidebar-section-title" id="listLabel">Recent</div>
+          <ul class="session-list" id="sessionList"></ul>
+          <div class="search-results" id="searchResults" hidden></div>
+        </div>
+
+        <div class="sidebar-footer">
+          <span class="stats-text" id="stats"></span>
+          <button class="icon-btn danger-btn" id="deleteAllBtn" title="Clear all chat history">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- View 2: Workspace Explorer View -->
+      <div class="sidebar-view" id="explorerView" hidden>
+        <div class="explorer-header">
+          <span class="explorer-title">Workspace</span>
+          <button class="icon-btn" id="refreshTreeBtn" title="Refresh file tree">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg>
+          </button>
+        </div>
+        <div class="explorer-tree" id="fileTree"></div>
+      </div>
+
+      <!-- View 3: Git Status View -->
+      <div class="sidebar-view" id="gitView" hidden>
+        <div class="git-header">
+          <div class="git-branch-badge">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><line x1="6" y1="3" x2="6" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg>
+            <span id="gitBranchName">main</span>
+          </div>
+          <button class="icon-btn" id="refreshGitBtn" title="Refresh Git Status">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg>
+          </button>
+        </div>
+        <div class="git-file-list" id="gitFileList"></div>
+        <div class="git-commit-box">
+          <input type="text" id="gitCommitInput" placeholder="Commit message..." />
+          <button class="btn btn-secondary btn-sm" id="gitCommitBtn">Commit All</button>
+        </div>
       </div>
     </aside>
 
@@ -74,12 +122,21 @@
         </div>
 
         <div class="topbar-end">
+          <button class="agent-mode-toggle active" id="agentModeToggle" title="Toggle Autonomous Coding Agent Mode">
+            <span class="pulse-dot"></span>
+            <span>Agent Mode</span>
+          </button>
+
           <div class="model-picker-container">
             <select id="modelSelect" class="model-select" title="Active Model"></select>
             <button class="icon-btn refresh-btn" id="refreshModelsBtn" title="Refresh models list dynamically">
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg>
             </button>
           </div>
+
+          <button class="icon-btn active" id="toggleWorkspaceBtn" title="Toggle Workspace Pane (Editor/Preview/Terminal)">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18"/></svg>
+          </button>
 
           <button class="icon-btn" id="exportBtn" title="Export markdown">
             <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
@@ -165,6 +222,73 @@
         </div>
       </footer>
     </main>
+
+    <!-- ================= RIGHT WORKSPACE PANE ================= -->
+    <aside class="workspace-pane" id="workspacePane">
+      <div class="workspace-header">
+        <div class="workspace-tabs">
+          <button class="ws-tab-btn active" id="wsTabEditor" data-tab="editor">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+            <span>Editor</span>
+          </button>
+          <button class="ws-tab-btn" id="wsTabPreview" data-tab="preview">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+            <span>Preview</span>
+          </button>
+          <button class="ws-tab-btn" id="wsTabTerminal" data-tab="terminal">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+            <span>Terminal</span>
+          </button>
+        </div>
+        <div class="workspace-actions">
+          <button class="icon-btn" id="closeWorkspaceBtn" title="Close Workspace Pane">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Tab 1: Editor View -->
+      <div class="ws-content ws-editor-view active" id="wsEditorView">
+        <div class="editor-toolbar">
+          <div class="editor-file-info">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+            <span class="editor-filepath" id="editorFilePath">No file selected</span>
+          </div>
+          <div class="editor-tools">
+            <button class="btn btn-secondary btn-xs" id="editorSaveBtn" title="Save file (Ctrl+S)">Save</button>
+          </div>
+        </div>
+        <textarea class="editor-textarea" id="editorTextarea" placeholder="// Click any file from the 'Files' tab in the sidebar to view or edit..."></textarea>
+      </div>
+
+      <!-- Tab 2: Live Preview View -->
+      <div class="ws-content ws-preview-view" id="wsPreviewView" hidden>
+        <div class="preview-toolbar">
+          <input type="text" class="preview-url-input" id="previewUrlInput" value="/preview/index.html" />
+          <button class="icon-btn" id="previewReloadBtn" title="Reload Preview">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg>
+          </button>
+          <button class="icon-btn" id="previewExternalBtn" title="Open in New Tab">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+          </button>
+        </div>
+        <iframe class="preview-frame" id="previewFrame" src="/preview/index.html"></iframe>
+      </div>
+
+      <!-- Tab 3: Terminal View -->
+      <div class="ws-content ws-terminal-view" id="wsTerminalView" hidden>
+        <div class="terminal-toolbar">
+          <span class="terminal-title">Active Workspace Shell</span>
+          <button class="btn btn-ghost btn-xs" id="clearTerminalBtn">Clear</button>
+        </div>
+        <div class="terminal-output" id="terminalOutput"></div>
+        <form class="terminal-input-bar" id="terminalForm">
+          <span class="terminal-prompt">&gt;</span>
+          <input type="text" id="terminalInput" placeholder="run command (e.g. dir, npm test, git status)..." />
+          <button type="submit" class="btn btn-secondary btn-xs">Run</button>
+        </form>
+      </div>
+    </aside>
   </div>
 
   <!-- Toasts -->
@@ -252,6 +376,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=26"></script>
+  <script src="/app.js?v=27"></script>
 </body>
 </html>

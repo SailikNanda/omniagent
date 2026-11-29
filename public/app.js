@@ -53,7 +53,43 @@ const els = {
   modalBody: $('#modalBody'),
   modalInput: $('#modalInput'),
   modalOk: $('#modalOk'),
-  modalCancel: $('#modalCancel')
+  modalCancel: $('#modalCancel'),
+
+  // Coding Studio additions
+  tabChatsBtn: $('#tabChatsBtn'),
+  tabExplorerBtn: $('#tabExplorerBtn'),
+  tabGitBtn: $('#tabGitBtn'),
+  chatsView: $('#chatsView'),
+  explorerView: $('#explorerView'),
+  gitView: $('#gitView'),
+  refreshTreeBtn: $('#refreshTreeBtn'),
+  fileTree: $('#fileTree'),
+  gitBranchName: $('#gitBranchName'),
+  gitFileList: $('#gitFileList'),
+  gitCommitInput: $('#gitCommitInput'),
+  gitCommitBtn: $('#gitCommitBtn'),
+  refreshGitBtn: $('#refreshGitBtn'),
+  agentModeToggle: $('#agentModeToggle'),
+  toggleWorkspaceBtn: $('#toggleWorkspaceBtn'),
+  closeWorkspaceBtn: $('#closeWorkspaceBtn'),
+  workspacePane: $('#workspacePane'),
+  wsTabEditor: $('#wsTabEditor'),
+  wsTabPreview: $('#wsTabPreview'),
+  wsTabTerminal: $('#wsTabTerminal'),
+  wsEditorView: $('#wsEditorView'),
+  wsPreviewView: $('#wsPreviewView'),
+  wsTerminalView: $('#wsTerminalView'),
+  editorFilePath: $('#editorFilePath'),
+  editorTextarea: $('#editorTextarea'),
+  editorSaveBtn: $('#editorSaveBtn'),
+  previewUrlInput: $('#previewUrlInput'),
+  previewReloadBtn: $('#previewReloadBtn'),
+  previewExternalBtn: $('#previewExternalBtn'),
+  previewFrame: $('#previewFrame'),
+  clearTerminalBtn: $('#clearTerminalBtn'),
+  terminalOutput: $('#terminalOutput'),
+  terminalForm: $('#terminalForm'),
+  terminalInput: $('#terminalInput')
 };
 
 const state = {
@@ -61,7 +97,11 @@ const state = {
   currentId: localStorage.getItem('currentSession') || null,
   messages: [],
   pending: [],
-  sending: false
+  sending: false,
+  agentMode: localStorage.getItem('agentMode') !== 'false',
+  currentOpenFile: null,
+  activeWorkspaceTab: 'editor',
+  activeSidebarView: 'chats'
 };
 
 /* ---------------- svg icons (no emoji) ---------------- */
@@ -680,6 +720,35 @@ function messageNode(m, streaming) {
           <div class="thought-content">${esc(m.thought)}</div>
         </details>
       ` : ''}
+      ${!isUser && m.agentTrace && m.agentTrace.length ? `
+        <div class="tool-trace-container">
+          ${m.agentTrace.map(step => {
+            return (step.toolCalls || []).map((call, idx) => {
+              const res = (step.toolResults || [])[idx];
+              const resStr = typeof res === 'object' ? JSON.stringify(res, null, 2) : String(res);
+              const argsStr = JSON.stringify(call.arguments || {}, null, 2);
+              const isError = res && res.error;
+              return `
+                <details class="tool-call-card" open>
+                  <summary class="tool-call-header">
+                    <div class="tool-call-title">
+                      <span class="tool-badge">⚡ ${esc(call.name)}</span>
+                      <span>${esc(call.arguments?.command || call.arguments?.path || call.name)}</span>
+                    </div>
+                    <span class="tool-status-pill" style="${isError ? 'background:rgba(239,68,68,0.15);color:#ef4444' : ''}">
+                      ${isError ? 'failed' : 'success'}
+                    </span>
+                  </summary>
+                  <div class="tool-call-body">
+                    <div style="margin-bottom:6px;color:var(--text-faint)">Args: ${esc(argsStr)}</div>
+                    <div>Output:\n${esc(resStr)}</div>
+                  </div>
+                </details>
+              `;
+            }).join('');
+          }).join('')}
+        </div>
+      ` : ''}
       <div class="text">${renderMarkdown(m.content)}${streaming ? '<span class="caret"></span>' : ''}</div>
       ${m.attachments && m.attachments.length ? `<div class="attached">${m.attachments.map(renderAttachment).join('')}</div>` : ''}
       ${!streaming ? `<div class="msg-tools">
@@ -819,7 +888,12 @@ async function sendMessageContent(content, attachments, skipUserRender) {
 
     const data = await api(`/api/sessions/${sid}/messages`, {
       method: 'POST',
-      body: JSON.stringify({ content, attachments, model: els.modelSelect.value })
+      body: JSON.stringify({
+        content,
+        attachments,
+        model: els.modelSelect.value,
+        agentMode: state.agentMode
+      })
     });
 
     typing.remove();
@@ -835,6 +909,13 @@ async function sendMessageContent(content, attachments, skipUserRender) {
     els.sessionTitle.textContent = data.session.title;
     appendNode(messageNode(data.botMessage, false));
     await loadSessions();
+    if (data.botMessage?.agentTrace?.length) {
+      loadWorkspaceTree();
+      loadGitStatus();
+      if (els.previewFrame && !els.wsPreviewView.hidden) {
+        els.previewFrame.src = els.previewUrlInput.value + '?t=' + Date.now();
+      }
+    }
   } catch (err) {
     typing.remove();
     toast('Message failed: ' + err.message, 'error');
@@ -1088,8 +1169,305 @@ document.addEventListener('paste', (e) => {
   }
 });
 
+/* ---------------- Coding Studio & IDE Architecture ---------------- */
+
+// 1. Sidebar Switcher
+function switchSidebarView(view) {
+  state.activeSidebarView = view;
+  els.tabChatsBtn?.classList.toggle('active', view === 'chats');
+  els.tabExplorerBtn?.classList.toggle('active', view === 'explorer');
+  els.tabGitBtn?.classList.toggle('active', view === 'git');
+
+  if (els.chatsView) els.chatsView.hidden = view !== 'chats';
+  if (els.explorerView) els.explorerView.hidden = view !== 'explorer';
+  if (els.gitView) els.gitView.hidden = view !== 'git';
+
+  if (view === 'explorer') loadWorkspaceTree();
+  if (view === 'git') loadGitStatus();
+}
+
+// 2. Workspace File Tree
+async function loadWorkspaceTree() {
+  if (!els.fileTree) return;
+  els.fileTree.innerHTML = '<div style="padding:10px;color:var(--text-faint)">Loading files...</div>';
+  try {
+    const res = await api('/api/workspace/tree?depth=4');
+    els.fileTree.innerHTML = '';
+    renderTreeNodes(res.entries || [], els.fileTree);
+  } catch (e) {
+    els.fileTree.innerHTML = `<div style="padding:10px;color:var(--danger)">Error: ${esc(e.message)}</div>`;
+  }
+}
+
+function renderTreeNodes(nodes, container) {
+  for (const node of nodes) {
+    const isDir = node.type === 'directory';
+    const item = document.createElement('div');
+    item.className = 'tree-item';
+    
+    const row = document.createElement('div');
+    row.className = `tree-node ${isDir ? 'tree-folder' : 'tree-file'}`;
+    row.innerHTML = `
+      <span class="tree-icon">${isDir ? '📁' : '📄'}</span>
+      <span class="tree-name">${esc(node.name)}</span>
+    `;
+
+    if (isDir) {
+      const childrenCont = document.createElement('div');
+      childrenCont.className = 'tree-children';
+      childrenCont.hidden = false;
+
+      row.addEventListener('click', () => {
+        childrenCont.hidden = !childrenCont.hidden;
+      });
+
+      item.appendChild(row);
+      if (node.children && node.children.length) {
+        renderTreeNodes(node.children, childrenCont);
+      }
+      item.appendChild(childrenCont);
+    } else {
+      row.addEventListener('click', () => {
+        document.querySelectorAll('.tree-node.active-file').forEach(el => el.classList.remove('active-file'));
+        row.classList.add('active-file');
+        openFileInEditor(node.path);
+      });
+      item.appendChild(row);
+    }
+
+    container.appendChild(item);
+  }
+}
+
+// 3. Editor View
+async function openFileInEditor(filePath) {
+  try {
+    const res = await api(`/api/workspace/file?path=${encodeURIComponent(filePath)}`);
+    if (res.error) throw new Error(res.error);
+    state.currentOpenFile = filePath;
+    if (els.editorFilePath) els.editorFilePath.textContent = filePath;
+    if (els.editorTextarea) els.editorTextarea.value = res.rawContent || '';
+    switchWorkspaceTab('editor');
+    toggleWorkspacePane(true);
+  } catch (e) {
+    toast('Could not open file: ' + e.message, 'error');
+  }
+}
+
+async function saveCurrentFile() {
+  if (!state.currentOpenFile) return toast('No file open to save', 'error');
+  try {
+    const res = await api('/api/workspace/file', {
+      method: 'POST',
+      body: JSON.stringify({
+        path: state.currentOpenFile,
+        content: els.editorTextarea.value,
+        overwrite: true
+      })
+    });
+    if (res.error) throw new Error(res.error);
+    toast(`Saved ${state.currentOpenFile}`);
+    loadGitStatus();
+  } catch (e) {
+    toast('Save failed: ' + e.message, 'error');
+  }
+}
+
+// 4. Workspace Tabs
+function switchWorkspaceTab(tab) {
+  state.activeWorkspaceTab = tab;
+  els.wsTabEditor?.classList.toggle('active', tab === 'editor');
+  els.wsTabPreview?.classList.toggle('active', tab === 'preview');
+  els.wsTabTerminal?.classList.toggle('active', tab === 'terminal');
+
+  if (els.wsEditorView) els.wsEditorView.hidden = tab !== 'editor';
+  if (els.wsPreviewView) els.wsPreviewView.hidden = tab !== 'preview';
+  if (els.wsTerminalView) els.wsTerminalView.hidden = tab !== 'terminal';
+
+  if (tab === 'preview' && els.previewFrame && !els.previewFrame.src) {
+    els.previewFrame.src = els.previewUrlInput?.value || '/preview/index.html';
+  }
+}
+
+function toggleWorkspacePane(forceOpen) {
+  if (!els.workspacePane) return;
+  const shouldOpen = forceOpen !== undefined ? forceOpen : els.workspacePane.classList.contains('collapsed');
+  els.workspacePane.classList.toggle('collapsed', !shouldOpen);
+  els.toggleWorkspaceBtn?.classList.toggle('active', shouldOpen);
+}
+
+// 5. Terminal Execution
+async function runTerminalCommand(cmd) {
+  cmd = cmd.trim();
+  if (!cmd) return;
+  
+  const line = document.createElement('div');
+  line.style.color = '#10b981';
+  line.style.marginTop = '6px';
+  line.textContent = `$ ${cmd}`;
+  els.terminalOutput.appendChild(line);
+  els.terminalOutput.scrollTop = els.terminalOutput.scrollHeight;
+
+  try {
+    const res = await api('/api/terminal/run', {
+      method: 'POST',
+      body: JSON.stringify({ command: cmd, timeoutMs: 40000 })
+    });
+
+    const out = document.createElement('div');
+    if (res.stdout) out.textContent = res.stdout;
+    if (res.stderr) {
+      const errSpan = document.createElement('div');
+      errSpan.style.color = '#ef4444';
+      errSpan.textContent = res.stderr;
+      out.appendChild(errSpan);
+    }
+    if (!res.stdout && !res.stderr) {
+      out.textContent = `[Process finished with exit code ${res.exitCode}]`;
+    }
+    els.terminalOutput.appendChild(out);
+  } catch (e) {
+    const err = document.createElement('div');
+    err.style.color = '#ef4444';
+    err.textContent = 'Command execution error: ' + e.message;
+    els.terminalOutput.appendChild(err);
+  }
+
+  els.terminalOutput.scrollTop = els.terminalOutput.scrollHeight;
+  loadWorkspaceTree();
+  loadGitStatus();
+}
+
+// 6. Git Operations
+async function loadGitStatus() {
+  if (!els.gitFileList) return;
+  try {
+    const res = await api('/api/git/status');
+    if (els.gitBranchName) els.gitBranchName.textContent = res.branch || 'main';
+    els.gitFileList.innerHTML = '';
+    
+    if (!res.files || !res.files.length) {
+      els.gitFileList.innerHTML = '<div style="padding:8px;color:var(--text-faint)">Working tree clean</div>';
+      return;
+    }
+
+    for (const f of res.files) {
+      const row = document.createElement('div');
+      row.className = 'git-file-item';
+      row.innerHTML = `
+        <span style="overflow:hidden;text-overflow:ellipsis">${esc(f.file)}</span>
+        <span class="git-status-tag ${esc(f.status)}">${esc(f.status)}</span>
+      `;
+      row.addEventListener('click', () => {
+        openFileInEditor(f.file);
+      });
+      els.gitFileList.appendChild(row);
+    }
+  } catch (e) {
+    if (els.gitFileList) els.gitFileList.innerHTML = `<div style="padding:8px;color:var(--text-faint)">Git error: ${esc(e.message)}</div>`;
+  }
+}
+
+async function commitGitChanges() {
+  const msg = els.gitCommitInput?.value?.trim();
+  if (!msg) return toast('Please enter a commit message', 'error');
+
+  try {
+    const res = await api('/api/git/commit', {
+      method: 'POST',
+      body: JSON.stringify({ message: msg })
+    });
+    if (res.error) throw new Error(res.error);
+    toast('Changes committed to git');
+    if (els.gitCommitInput) els.gitCommitInput.value = '';
+    loadGitStatus();
+  } catch (e) {
+    toast('Commit failed: ' + e.message, 'error');
+  }
+}
+
+// 7. Initialization
+function initCodingStudio() {
+  // Agent mode toggle
+  if (els.agentModeToggle) {
+    els.agentModeToggle.classList.toggle('active', state.agentMode);
+    els.agentModeToggle.addEventListener('click', () => {
+      state.agentMode = !state.agentMode;
+      localStorage.setItem('agentMode', state.agentMode);
+      els.agentModeToggle.classList.toggle('active', state.agentMode);
+      toast(state.agentMode ? '⚡ Agent Mode: Active (tools enabled)' : '💬 Chat Mode: Normal');
+    });
+  }
+
+  // Sidebar navigation
+  els.tabChatsBtn?.addEventListener('click', () => switchSidebarView('chats'));
+  els.tabExplorerBtn?.addEventListener('click', () => switchSidebarView('explorer'));
+  els.tabGitBtn?.addEventListener('click', () => switchSidebarView('git'));
+  els.refreshTreeBtn?.addEventListener('click', () => loadWorkspaceTree());
+  els.refreshGitBtn?.addEventListener('click', () => loadGitStatus());
+
+  // Workspace Pane Toggle
+  els.toggleWorkspaceBtn?.addEventListener('click', () => toggleWorkspacePane());
+  els.closeWorkspaceBtn?.addEventListener('click', () => toggleWorkspacePane(false));
+
+  // Workspace Tabs
+  els.wsTabEditor?.addEventListener('click', () => switchWorkspaceTab('editor'));
+  els.wsTabPreview?.addEventListener('click', () => switchWorkspaceTab('preview'));
+  els.wsTabTerminal?.addEventListener('click', () => switchWorkspaceTab('terminal'));
+
+  // Editor Actions
+  els.editorSaveBtn?.addEventListener('click', saveCurrentFile);
+
+  // Live Preview Actions
+  els.previewReloadBtn?.addEventListener('click', () => {
+    if (els.previewFrame && els.previewUrlInput) {
+      els.previewFrame.src = els.previewUrlInput.value + (els.previewUrlInput.value.includes('?') ? '&' : '?') + 't=' + Date.now();
+    }
+  });
+  els.previewUrlInput?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (els.previewFrame) els.previewFrame.src = els.previewUrlInput.value;
+    }
+  });
+  els.previewExternalBtn?.addEventListener('click', () => {
+    if (els.previewUrlInput) window.open(els.previewUrlInput.value, '_blank');
+  });
+
+  // Terminal Actions
+  els.clearTerminalBtn?.addEventListener('click', () => {
+    if (els.terminalOutput) els.terminalOutput.innerHTML = '';
+  });
+  els.terminalForm?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const val = els.terminalInput?.value;
+    if (val) {
+      runTerminalCommand(val);
+      els.terminalInput.value = '';
+    }
+  });
+
+  // Git Commit Action
+  els.gitCommitBtn?.addEventListener('click', commitGitChanges);
+
+  // Keyboard Shortcuts: Ctrl+B to toggle workspace pane, Ctrl+S to save editor file
+  document.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
+      e.preventDefault();
+      toggleWorkspacePane();
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+      if (state.currentOpenFile && state.activeWorkspaceTab === 'editor') {
+        e.preventDefault();
+        saveCurrentFile();
+      }
+    }
+  });
+}
+
 /* ---------------- init ---------------- */
 (async function init() {
+  initCodingStudio();
   await loadProviders();
   await loadSessions();
   if (state.currentId) {
