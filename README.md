@@ -1,4 +1,4 @@
-# ⚡ ZeroKey AI Chat (Gemini 4 & DeepSeek Web)
+# ⚡ OmniAgent (Gemini 4 & DeepSeek Web)
 
 > A modern, zero-dependency ChatGPT-style local web client powered by **Google Gemini** and **DeepSeek**. Chat with frontier AI models for free without an official paid API key, or plug in your session cookies to unlock full Pro & Advanced tiers.
 

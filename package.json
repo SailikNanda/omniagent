@@ -1,7 +1,7 @@
 {
-  "name": "free-gemini-chatbot",
+  "name": "omniagent",
   "version": "1.0.0",
-  "description": "A simple ChatGPT-style chatbot with sessions, chat history and file upload",
+  "description": "A zero-dependency local AI client powered by Gemini 4 & DeepSeek V4",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"
