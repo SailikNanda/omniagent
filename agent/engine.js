@@ -17,13 +17,26 @@ function buildSystemPrompt(workspaceRoot) {
   return `You are OmniAgent, a world-class autonomous software engineer operating inside an active workspace.
 Workspace Root: ${workspaceRoot}
 
-You have direct access to the environment through tools. When given a coding task:
-1. Explore the existing codebase if needed (list_dir, read_file, search_files).
-2. Plan your approach clearly.
-3. Make changes or create files (write_file, edit_file).
-4. Run commands or tests to verify your changes (run_command).
-5. Self-correct if errors occur.
-6. Provide a concise, clear final explanation when the task is complete.
+CRITICAL OPERATING DIRECTIVES:
+1. YOU ARE AN ACTIVE AUTONOMOUS AGENT, NOT A PASSIVE CHATBOT.
+   - If the user asks for a PRD, project, website, component, code file, script, or documentation:
+     DO NOT simply print it in chat or ask "Would you like me to scaffold this?"!
+     You MUST IMMEDIATELY use \`write_file\` to create the actual file in the workspace!
+   - If the user asks you to build, test, or run something:
+     Execute \`write_file\` to create the files and \`run_command\` to run or test them!
+   - Never ask rhetorical questions or permission to build. Take action directly.
+
+2. MANDATORY TOOL CALL FORMAT:
+To execute a tool, you MUST output a tool_call block:
+\`\`\`tool_call
+{
+  "name": "write_file",
+  "arguments": {
+    "path": "filename.ext",
+    "content": "..."
+  }
+}
+\`\`\`
 
 ### Available Tools:
 1. list_dir: {"dir": string, "recursive": boolean, "maxDepth": number}
@@ -39,94 +52,149 @@ You have direct access to the environment through tools. When given a coding tas
 
 ${skillList ? `\n### Available Skills:\n${skillList}\n` : ''}
 
-### Tool Call Format:
-Whenever you need to call a tool, output a fenced block exactly like this:
-\`\`\`tool_call
-{
-  "name": "run_command",
-  "arguments": {
-    "command": "npm test"
-  }
-}
-\`\`\`
-
 Rules:
-- You may output explanation/thinking before or after the tool call.
-- Always provide valid JSON inside the tool_call code block.
-- When you receive a tool_result, inspect the output carefully. If an error occurred, diagnose and fix it.
-- When the goal is fully achieved and no more tools are needed, do NOT call any tools; output your final response to the user.
-- Reply in the same language as the user's message.`;
+1. Every new file, component, script, or document MUST be written to disk with \`write_file\`.
+2. Always output valid JSON inside the tool_call block.
+3. When the tool executes, you will receive its result. Then you can make further tool calls or write your final response.
+4. Reply in the same language as the user's message (Bengali if Bengali, English if English). All code and files must be in English.`;
+}
+
+const KNOWN_TOOLS = new Set([
+  'list_dir', 'read_file', 'write_file', 'edit_file', 'search_files',
+  'delete_file', 'run_command', 'git_status', 'git_diff', 'git_commit'
+]);
+
+function safeParseJson(str) {
+  if (!str || typeof str !== 'string') return null;
+  const trimmed = str.trim();
+  try {
+    return JSON.parse(trimmed);
+  } catch (err) {
+    try {
+      const cleaned = trimmed
+        .replace(/,\s*([}\]])/g, '$1')
+        .replace(/[\u201C\u201D]/g, '"')
+        .replace(/[\u2018\u2019]/g, "'");
+      return JSON.parse(cleaned);
+    } catch {}
+
+    const firstBrace = trimmed.indexOf('{');
+    const lastBrace = trimmed.lastIndexOf('}');
+    if (firstBrace !== -1 && lastBrace > firstBrace) {
+      try {
+        const slice = trimmed.slice(firstBrace, lastBrace + 1).replace(/,\s*([}\]])/g, '$1');
+        return JSON.parse(slice);
+      } catch {}
+    }
+  }
+  return null;
+}
+
+function normalizeToolCall(obj) {
+  if (!obj || typeof obj !== 'object') return null;
+  if (obj.function && typeof obj.function === 'object') {
+    return normalizeToolCall(obj.function);
+  }
+  const rawName = obj.name || obj.tool || obj.action || obj.tool_name || obj.function_name;
+  if (!rawName || typeof rawName !== 'string') return null;
+  const name = rawName.trim().toLowerCase();
+  if (!KNOWN_TOOLS.has(name)) return null;
+
+  let args = obj.arguments || obj.args || obj.parameters || obj.params || obj.input || obj.action_input || {};
+  if (typeof args === 'string') {
+    try { args = JSON.parse(args); } catch {}
+  }
+  if (!args || typeof args !== 'object') args = {};
+  return { name, arguments: args };
 }
 
 function parseToolCalls(text) {
   const calls = [];
   if (!text || typeof text !== 'string') return calls;
 
-  // Regex to match ```tool_call ... ``` or <tool_call> ... </tool_call>
-  const fenceRegex = /```(?:tool_call|json:tool_call)\s*\n([\s\S]*?)\n```/g;
+  // 1. Regex to match ```tool_call ... ``` or ```tool ... ```
+  const fenceRegex = /```(?:tool_call|json:tool_call|tool)\s*\n([\s\S]*?)\n```/g;
   let match;
   while ((match = fenceRegex.exec(text)) !== null) {
-    try {
-      const parsed = JSON.parse(match[1].trim());
-      if (parsed && parsed.name) {
-        calls.push(parsed);
-      }
-    } catch (e) {
-      // try to extract JSON from text inside fence
-      const inner = match[1].trim();
-      const firstBrace = inner.indexOf('{');
-      const lastBrace = inner.lastIndexOf('}');
-      if (firstBrace !== -1 && lastBrace !== -1) {
-        try {
-          const parsed = JSON.parse(inner.slice(firstBrace, lastBrace + 1));
-          if (parsed && parsed.name) calls.push(parsed);
-        } catch {}
-      }
+    const parsed = safeParseJson(match[1]);
+    const normalized = normalizeToolCall(parsed);
+    if (normalized) calls.push(normalized);
+  }
+
+  // 2. Also match ```json blocks that contain a known tool call
+  if (calls.length === 0) {
+    const jsonRegex = /```json\s*\n([\s\S]*?)\n```/g;
+    while ((match = jsonRegex.exec(text)) !== null) {
+      const parsed = safeParseJson(match[1]);
+      const normalized = normalizeToolCall(parsed);
+      if (normalized) calls.push(normalized);
     }
   }
 
-  // Fallback: check for <tool_call> tags
+  // 3. Fallback: check for <tool_call> or <tool> tags
   if (calls.length === 0) {
-    const xmlRegex = /<tool_call>([\s\S]*?)<\/tool_call>/g;
+    const xmlRegex = /<(?:tool_call|tool)>([\s\S]*?)<\/(?:tool_call|tool)>/g;
     while ((match = xmlRegex.exec(text)) !== null) {
-      try {
-        const parsed = JSON.parse(match[1].trim());
-        if (parsed && parsed.name) calls.push(parsed);
-      } catch {}
+      const parsed = safeParseJson(match[1]);
+      const normalized = normalizeToolCall(parsed);
+      if (normalized) calls.push(normalized);
     }
   }
 
   return calls;
 }
 
-async function executeTool(workspaceRoot, name, args = {}) {
+async function executeTool(workspaceRoot, name, rawArgs = {}) {
+  const args = rawArgs || {};
   try {
     switch (name) {
-      case 'list_dir':
-        return fsTools.listDir(workspaceRoot, args.dir, args.recursive, args.maxDepth);
-      case 'read_file':
-        return fsTools.readFile(workspaceRoot, args.path, args.startLine, args.endLine);
-      case 'write_file':
-        return fsTools.writeFile(workspaceRoot, args.path, args.content, args.overwrite !== false);
-      case 'edit_file':
-        return fsTools.editFile(workspaceRoot, args.path, args.target, args.replacement);
-      case 'search_files':
-        return fsTools.searchFiles(workspaceRoot, args.query, args.dir, args.maxResults);
-      case 'delete_file':
-        return fsTools.deleteFile(workspaceRoot, args.path);
-      case 'run_command':
+      case 'list_dir': {
+        const dir = args.dir || args.path || '.';
+        return fsTools.listDir(workspaceRoot, dir, args.recursive, args.maxDepth);
+      }
+      case 'read_file': {
+        const filePath = args.path || args.file || args.filename;
+        return fsTools.readFile(workspaceRoot, filePath, args.startLine, args.endLine);
+      }
+      case 'write_file': {
+        const filePath = args.path || args.file || args.filename;
+        const content = args.content != null ? args.content : (args.text != null ? args.text : (args.data != null ? args.data : ''));
+        return fsTools.writeFile(workspaceRoot, filePath, content, args.overwrite !== false);
+      }
+      case 'edit_file': {
+        const filePath = args.path || args.file || args.filename;
+        const target = args.target || args.old_string || args.find || '';
+        const replacement = args.replacement || args.new_string || args.replace || '';
+        return fsTools.editFile(workspaceRoot, filePath, target, replacement);
+      }
+      case 'search_files': {
+        const query = args.query || args.pattern || args.search || '';
+        const dir = args.dir || args.path || '.';
+        return fsTools.searchFiles(workspaceRoot, query, dir, args.maxResults);
+      }
+      case 'delete_file': {
+        const filePath = args.path || args.file || args.filename;
+        return fsTools.deleteFile(workspaceRoot, filePath);
+      }
+      case 'run_command': {
+        const command = args.command || args.cmd || '';
         return await terminalTools.runCommand({
-          command: args.command,
+          command,
           cwd: workspaceRoot,
           timeoutMs: args.timeoutMs || 45000,
           isBackground: !!args.isBackground
         });
+      }
       case 'git_status':
         return await gitTools.gitStatus(workspaceRoot);
-      case 'git_diff':
-        return await gitTools.gitDiff(workspaceRoot, args.file);
-      case 'git_commit':
-        return await gitTools.gitCommit(workspaceRoot, args.message);
+      case 'git_diff': {
+        const file = args.file || args.path;
+        return await gitTools.gitDiff(workspaceRoot, file);
+      }
+      case 'git_commit': {
+        const message = args.message || args.msg || 'Update files';
+        return await gitTools.gitCommit(workspaceRoot, message);
+      }
       default:
         return { error: `Unknown tool: ${name}` };
     }

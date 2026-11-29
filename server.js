@@ -550,7 +550,7 @@ async function handleApi(req, res, url) {
         if (data.agentMode || CONFIG.mode === 'agent') {
           try {
             const callModel = async (convMessages, systemPrompt) => {
-              const customConfig = { ...runtimeConfig, system_prompt: systemPrompt };
+              const customConfig = { ...runtimeConfig, system_prompt: systemPrompt, sessionId: 'agent_' + fresh.id };
               if (isDeepSeek) {
                 return await deepseekWeb.chat(convMessages, modelName, customConfig);
               } else {
@@ -579,7 +579,7 @@ async function handleApi(req, res, url) {
           modelTag = 'local';
         } else if (isDeepSeek) {
           try {
-            const r = await deepseekWeb.chat(fresh.messages, modelName, runtimeConfig);
+            const r = await deepseekWeb.chat(fresh.messages, modelName, { ...runtimeConfig, sessionId: fresh.id });
             replyText = r.text;
             modelTag = 'deepseek-web:' + modelName;
             modelMs = r.ms;

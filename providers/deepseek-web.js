@@ -163,9 +163,12 @@ function getCodeLang(ext) {
   return map[ext.toLowerCase()] || '';
 }
 
-function foldPrompt(messages, historyLimit, uploadsDir) {
-  const items = (messages || []).slice(-(historyLimit || 30));
+function foldPrompt(messages, historyLimit, uploadsDir, systemPrompt) {
   const parts = [];
+  if (systemPrompt && systemPrompt.trim()) {
+    parts.push(`[System Instruction]:\n${systemPrompt.trim()}`);
+  }
+  const items = (messages || []).slice(-(historyLimit || 30));
   const baseUploads = uploadsDir || path.join(__dirname, '..', 'uploads');
   for (const m of items) {
     const content = (m.content || '').trim();
@@ -356,13 +359,13 @@ async function chat(messages, modelName, config, log) {
     e.code = 'NOT_CONFIGURED';
     throw e;
   }
-  const prompt = foldPrompt(messages, config.history_limit, config.uploads_dir);
+  const prompt = foldPrompt(messages, config.history_limit, config.uploads_dir, config.system_prompt);
   if (!prompt.trim()) throw new Error('empty prompt');
 
   const nameLower = String(modelName || '').toLowerCase();
   const thinking = nameLower.includes('reasoner') || nameLower.includes('thinking') || nameLower.includes('v4-pro');
 
-  const ourSid = (messages && messages[0] && messages[0].sessionId) || 'default';
+  const ourSid = config.sessionId || (messages && messages[0] && messages[0].sessionId) || 'default';
   let dsSid;
   try {
     dsSid = await getDsSession(config, ourSid);
