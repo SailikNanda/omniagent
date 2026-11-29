@@ -1,0 +1,11 @@
+PoW solver binary — vendored for offline use.
+
+File: ds-pow.wasm (SHA256 fde55b7e43b00ce12ae8c08a272fc2e22a96c057e2f120fd7f4056506c10f144)
+Source: https://github.com/AmanCode22/deepseek_pow_solver (release v1.0.0)
+License: MIT © 2026 AmanCode22 (see below) — used here only to solve
+DeepSeek web chat proof-of-work challenges for the owner's own account.
+
+MIT License excerpt: permission is granted to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies, subject to including
+the copyright notice. Full text:
+https://github.com/AmanCode22/deepseek_pow_solver/blob/main/LICENSE
