@@ -1,40 +1,72 @@
 {
-  "version": 1795947753058,
+  "version": 1795949490845,
   "updated": "2026-11-29",
-  "tier": "free",
-  "source": "Dynamic Google Free/Guest Tier",
+  "tier": "pro",
+  "source": "Dynamic Google Pro Account Tier",
   "models": [
     {
+      "id": "gemini-4-neon",
+      "desc": "Gemini 4 Neon — Pro Multimodal Flagship (Pro Tier)",
+      "output": "~25k chars",
+      "provider": "gemini-web",
+      "enabled": true,
+      "tier": "pro"
+    },
+    {
+      "id": "gemini-4-carbon",
+      "desc": "Gemini 4 Carbon — Pro Deep Frontier Reasoning (Pro Tier)",
+      "output": "~30k chars",
+      "provider": "gemini-web",
+      "enabled": true,
+      "tier": "pro"
+    },
+    {
+      "id": "gemini-4-argon",
+      "desc": "Gemini 4 Argon — Pro Frontier Engine (Pro Tier)",
+      "output": "~25k chars",
+      "provider": "gemini-web",
+      "enabled": true,
+      "tier": "pro"
+    },
+    {
       "id": "gemini-4-hydrogen",
-      "desc": "Gemini 4 Hydrogen — Fast Efficiency (Free Tier)",
+      "desc": "Gemini 4 Hydrogen — High-Efficiency Speed & Code",
       "output": "~15k chars",
       "provider": "gemini-web",
       "enabled": true,
-      "tier": "free"
+      "tier": "pro"
+    },
+    {
+      "id": "gemini-3.1-pro",
+      "desc": "Gemini 3.1 Pro — Long Context & Complex Code (Pro Tier)",
+      "output": "~20k chars",
+      "provider": "gemini-web",
+      "enabled": true,
+      "tier": "pro"
+    },
+    {
+      "id": "gemini-3.8-thinking",
+      "desc": "Gemini 3.8 Deep Thinking — Maximum Logic Depth",
+      "output": "~20k chars",
+      "provider": "gemini-web",
+      "enabled": true,
+      "tier": "pro"
     },
     {
       "id": "gemini-3.8-flash",
-      "desc": "Gemini 3.8 Flash — Fast Logic (Free Tier)",
+      "desc": "Gemini 3.8 Flash — Fast Reasoning & Logic",
       "output": "~10k chars",
       "provider": "gemini-web",
       "enabled": true,
-      "tier": "free"
+      "tier": "pro"
     },
     {
       "id": "gemini-auto",
-      "desc": "Gemini Auto — Google Automatically Picks",
+      "desc": "Gemini Auto — Pro Dynamic Routing",
       "output": "varies",
       "provider": "gemini-web",
       "enabled": true,
-      "tier": "free"
-    },
-    {
-      "id": "gemini-3.5-flash-lite",
-      "desc": "Flash-Lite 3.5 — 100% Free Guaranteed Fallback",
-      "output": "~10k chars",
-      "provider": "gemini-web",
-      "enabled": true,
-      "tier": "free"
+      "tier": "pro"
     },
     {
       "id": "deepseek-v4-pro",

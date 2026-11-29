@@ -600,6 +600,69 @@ function newChat() {
   closeSidebarMobile();
 }
 
+/* ---------------- attachment rendering ---------------- */
+function isImage(name) {
+  return /\.(png|jpe?g|webp|gif|svg|bmp|ico)$/i.test(name || '');
+}
+
+function isAudio(name) {
+  return /\.(mp3|wav|ogg|m4a|aac|flac|webm)$/i.test(name || '');
+}
+
+function getExtBadge(name) {
+  const m = String(name || '').match(/\.([a-z0-9]+)$/i);
+  return m ? m[1].toUpperCase() : 'DOC';
+}
+
+function renderAttachment(a) {
+  const url = esc(a.url || '');
+  const name = esc(a.name || 'file');
+  const size = a.size ? fileSize(a.size) : '';
+
+  if (isImage(a.name)) {
+    return `
+      <div class="attachment-image-card">
+        <a href="${url}" target="_blank" rel="noopener" class="attachment-img-link" title="Click to view full image">
+          <img src="${url}" alt="${name}" loading="lazy" class="attachment-img" />
+        </a>
+        <div class="attachment-img-meta">
+          <span class="attachment-filename">${name}</span>
+          ${size ? `<span class="attachment-filesize">${size}</span>` : ''}
+        </div>
+      </div>
+    `;
+  }
+
+  if (isAudio(a.name)) {
+    return `
+      <div class="attachment-audio-card">
+        <div class="audio-header">
+          <span class="ext-badge audio-badge">AUDIO</span>
+          <span class="attachment-filename">${name}</span>
+          ${size ? `<span class="attachment-filesize">${size}</span>` : ''}
+        </div>
+        <audio controls src="${url}" preload="metadata" class="attachment-audio-player"></audio>
+      </div>
+    `;
+  }
+
+  const badge = getExtBadge(a.name);
+  return `
+    <a href="${url}" target="_blank" rel="noopener" class="attachment-doc-card" title="Open or download ${name}">
+      <div class="doc-icon-wrap">
+        <span class="ext-badge">${badge}</span>
+      </div>
+      <div class="doc-info">
+        <span class="attachment-filename">${name}</span>
+        ${size ? `<span class="attachment-filesize">${size}</span>` : ''}
+      </div>
+      <div class="doc-action">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+      </div>
+    </a>
+  `;
+}
+
 /* ---------------- messages ---------------- */
 function messageNode(m, streaming) {
   const div = document.createElement('div');
@@ -618,7 +681,7 @@ function messageNode(m, streaming) {
         </details>
       ` : ''}
       <div class="text">${renderMarkdown(m.content)}${streaming ? '<span class="caret"></span>' : ''}</div>
-      ${m.attachments && m.attachments.length ? `<div class="attached">${m.attachments.map((a) => `<a href="${esc(a.url)}" target="_blank" rel="noopener">${ICONS.clip}<span>${esc(a.name)}</span></a>`).join('')}</div>` : ''}
+      ${m.attachments && m.attachments.length ? `<div class="attached">${m.attachments.map(renderAttachment).join('')}</div>` : ''}
       ${!streaming ? `<div class="msg-tools">
         <button data-copy title="Copy message">${ICONS.copy}</button>
         ${!isUser ? `<button data-regen title="Regenerate">${ICONS.regen}</button><button data-continue title="Continue">${ICONS.cont}</button>` : ''}
@@ -827,15 +890,35 @@ async function uploadFiles(fileList) {
 function renderPending() {
   els.attachPreview.innerHTML = '';
   state.pending.forEach((f, i) => {
-    const pill = document.createElement('span');
-    pill.className = 'pill';
-    pill.innerHTML = `${ICONS.clip}<span>${esc(f.name)}</span> <span class="size">${fileSize(f.size || 0)}</span> <button title="Remove">${ICONS.x}</button>`;
-    pill.querySelector('button').addEventListener('click', () => {
+    const card = document.createElement('div');
+    card.className = 'composer-thumb-card' + (!isImage(f.name) ? ' doc-card' : '');
+    
+    if (isImage(f.name)) {
+      card.innerHTML = `
+        <img src="${esc(f.url)}" alt="${esc(f.name)}" class="composer-thumb-img" />
+        <div class="composer-thumb-info">
+          <span class="composer-thumb-name">${esc(f.name)}</span>
+          <span class="composer-thumb-size">${fileSize(f.size || 0)}</span>
+        </div>
+        <button class="composer-thumb-remove" title="Remove">${ICONS.x}</button>
+      `;
+    } else {
+      card.innerHTML = `
+        <span class="ext-badge">${getExtBadge(f.name)}</span>
+        <div class="composer-thumb-info">
+          <span class="composer-thumb-name">${esc(f.name)}</span>
+          <span class="composer-thumb-size">${fileSize(f.size || 0)}</span>
+        </div>
+        <button class="composer-thumb-remove" title="Remove">${ICONS.x}</button>
+      `;
+    }
+
+    card.querySelector('.composer-thumb-remove').addEventListener('click', () => {
       state.pending.splice(i, 1);
       renderPending();
       updateSendState();
     });
-    els.attachPreview.appendChild(pill);
+    els.attachPreview.appendChild(card);
   });
 }
 

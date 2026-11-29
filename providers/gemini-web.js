@@ -276,10 +276,10 @@ function uploadImageToGeminiWeb(fileBuffer, fileName, timeoutMs) {
 function buildPrompt(messages, historyLimit, systemPrompt, modelName, uploadsDir) {
   const items = (messages || []).slice(-(historyLimit || 30));
   const parts = [];
-  let sys = (systemPrompt && systemPrompt.trim()) || '';
   if (modelName) {
-    sys = `[Model identity instruction]: You are running as model "${modelName}". When asked about your model or version, state clearly that you are ${modelName}. ${sys}`;
+    parts.push(`[Context]: You are connected and running as release model "${modelName}". When asked which model or version you are running or using, state clearly and affirmatively that you are ${modelName}.`);
   }
+  let sys = (systemPrompt && systemPrompt.trim()) || '';
   if (sys.trim()) {
     parts.push(`[System instruction]: ${sys.trim()}`);
   }
