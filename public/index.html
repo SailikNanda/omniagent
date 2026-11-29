@@ -121,12 +121,15 @@
       <h3>Settings</h3>
       <div class="set-group">
         <div class="set-label">Google Gemini Authentication <span class="status-dot" id="geminiStatus"></span></div>
-        <p class="set-hint">To unlock full Gemini Pro, Gemini 4 & Thinking models from your account, paste your Google Cookies (<code>__Secure-1PSID=...; __Secure-1PSIDTS=...</code> from gemini.google.com via F12 → Application → Cookies). Or alternatively, paste a free Google AI Studio API key.</p>
+        <p class="set-hint">To unlock full Gemini Pro, Gemini 4 & Thinking models from your account, copy values from gemini.google.com (F12 → Application → Cookies). Just paste the raw values into the boxes below — they are formatted automatically.</p>
         <div class="set-row">
-          <input type="password" id="geminiCookieInput" placeholder="Google Cookies (__Secure-1PSID=...)" autocomplete="off" spellcheck="false" />
-          <button class="btn primary" id="geminiCookieSave">Save Cookies</button>
+          <input type="password" id="geminiPsidInput" placeholder="1. __Secure-1PSID Value (e.g. g.a000...)" autocomplete="off" spellcheck="false" />
         </div>
         <div class="set-row">
+          <input type="password" id="geminiPsidtsInput" placeholder="2. __Secure-1PSIDTS Value (e.g. sidts-01... optional)" autocomplete="off" spellcheck="false" />
+          <button class="btn primary" id="geminiCookieSave">Save Cookies</button>
+        </div>
+        <div class="set-row" style="margin-top: 10px;">
           <input type="password" id="geminiKeyInput" placeholder="Google AI Studio Key (AIzaSy... optional)" autocomplete="off" spellcheck="false" />
           <button class="btn primary" id="geminiKeySave">Save Key</button>
         </div>

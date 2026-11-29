@@ -216,6 +216,15 @@ function buildBody(prompt) {
   return inner;
 }
 
+function formatCookieHeader(cookies) {
+  if (!cookies || !cookies.trim()) return '';
+  let c = cookies.trim();
+  if (!c.includes('=')) {
+    return `__Secure-1PSID=${c}`;
+  }
+  return c;
+}
+
 function postOnce(prompt, mode, think, bl, timeoutMs, cookies, snlm0e) {
   return new Promise((resolve, reject) => {
     const inner = buildBody(prompt);
@@ -227,6 +236,7 @@ function postOnce(prompt, mode, think, bl, timeoutMs, cookies, snlm0e) {
     const body = querystring.stringify(formParams);
     const reqid = Date.now() % 1000000;
 
+    const formattedCookie = formatCookieHeader(cookies);
     const headers = {
       'Content-Type': 'application/x-www-form-urlencoded',
       'Content-Length': Buffer.byteLength(body),
@@ -235,8 +245,8 @@ function postOnce(prompt, mode, think, bl, timeoutMs, cookies, snlm0e) {
       'X-Same-Domain': '1',
       'User-Agent': UA
     };
-    if (cookies && cookies.trim()) {
-      headers['Cookie'] = cookies.trim();
+    if (formattedCookie) {
+      headers['Cookie'] = formattedCookie;
     }
 
     const req = https.request(
@@ -274,8 +284,9 @@ let cachedSnlm0eTime = 0;
 
 function fetchSnlm0eAndBl(cookies, timeoutMs) {
   return new Promise((resolve) => {
+    const formattedCookie = formatCookieHeader(cookies);
     const headers = { 'User-Agent': UA };
-    if (cookies && cookies.trim()) headers['Cookie'] = cookies.trim();
+    if (formattedCookie) headers['Cookie'] = formattedCookie;
     const req = https.request(
       {
         hostname: 'gemini.google.com',
@@ -451,6 +462,90 @@ async function chatWithMode(messages, mode, think, config, log) {
   throw lastErr;
 }
 
+function fetchOfficialApiModels(apiKey, timeoutMs) {
+  return new Promise((resolve) => {
+    if (!apiKey) return resolve([]);
+    const req = https.request(
+      {
+        hostname: 'generativelanguage.googleapis.com',
+        path: `/v1beta/models?key=${apiKey.trim()}`,
+        method: 'GET',
+        headers: { 'User-Agent': UA }
+      },
+      (res) => {
+        let data = '';
+        res.on('data', (c) => (data += c));
+        res.on('end', () => {
+          try {
+            const parsed = JSON.parse(data);
+            if (parsed.models && Array.isArray(parsed.models)) {
+              const live = parsed.models
+                .filter((m) => m.supportedGenerationMethods && m.supportedGenerationMethods.includes('generateContent'))
+                .map((m) => {
+                  const cleanId = m.name.replace(/^models\//, '');
+                  return {
+                    id: cleanId,
+                    provider: 'gemini-web',
+                    desc: m.displayName || cleanId,
+                    output: `context ${Math.round((m.inputTokenLimit || 1000000) / 1000)}k tokens`
+                  };
+                });
+              return resolve(live);
+            }
+            resolve([]);
+          } catch {
+            resolve([]);
+          }
+        });
+      }
+    );
+    req.on('error', () => resolve([]));
+    req.setTimeout(timeoutMs || 8000, () => { req.destroy(); resolve([]); });
+    req.end();
+  });
+}
+
+async function refreshDynamicModels(config, log) {
+  if (config && config.models_map_url) {
+    try {
+      await syncModelsFromUrl(config.models_map_url, 10000, log);
+    } catch {}
+  }
+
+  try {
+    const freshMeta = await fetchSnlm0eAndBl(config && config.gemini_cookies, 10000);
+    if (freshMeta.bl && config) config.gemini_bl = freshMeta.bl;
+    if (freshMeta.snlm0e) {
+      cachedSnlm0e = freshMeta.snlm0e;
+      cachedSnlm0eTime = Date.now();
+    }
+  } catch {}
+
+  loadModelsFromDisk();
+
+  if (config && config.gemini_api_key) {
+    try {
+      const official = await fetchOfficialApiModels(config.gemini_api_key, 8000);
+      if (official.length) {
+        const existingIds = new Set(MODELS.models.map((m) => m.id));
+        for (const om of official) {
+          if (!existingIds.has(om.id)) {
+            MODELS.models.push(om);
+            modelsById[om.id] = { id: om.id, mode: 1, think: 4 };
+          }
+        }
+      }
+    } catch {}
+  }
+
+  return {
+    ok: true,
+    version: MODELS.version,
+    updated: new Date().toISOString(),
+    models: listModels().models
+  };
+}
+
 module.exports = {
   MODELS,
   resolveModel,
@@ -459,5 +554,7 @@ module.exports = {
   chatWithMode,
   listModels,
   syncModelsFromUrl,
-  testConnection
+  testConnection,
+  fetchOfficialApiModels,
+  refreshDynamicModels
 };
