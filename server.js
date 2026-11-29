@@ -15,7 +15,7 @@ const CONFIG_PATH = path.join(ROOT, 'config.json');
 const DEFAULT_CONFIG = {
   provider: 'gemini-web',
   default_model: 'gemini-3.5-flash-lite',
-  gemini_bl: 'boq_assistant-bard-web-server_20260716.08_p0',
+  gemini_bl: 'boq_assistant-bard-web-server_20261118.06_p0',
   request_timeout_sec: 60,
   retry_attempts: 10,
   retry_delay_sec: 2,
@@ -65,7 +65,7 @@ for (const dir of [DATA, SESSIONS_DIR, UPLOADS_DIR]) {
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
 }
 
-const FAVICON_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#10a37f"/><path d="M32 10l6.2 15.8L54 32l-15.8 6.2L32 54l-6.2-15.8L10 32l15.8-6.2z" fill="#fff"/></svg>';
+const FAVICON_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none"><rect width="32" height="32" rx="8" fill="#09090b"/><path d="M16 5L5 10.5L16 16L27 10.5L16 5Z" stroke="#3b82f6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 21.5L16 27L27 21.5" stroke="#fafafa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 16L16 21.5L27 16" stroke="#a1a1aa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
 const id = () => crypto.randomBytes(8).toString('hex');
 const now = () => Date.now();
@@ -264,7 +264,8 @@ function serveUpload(req, res, name) {
   if (!/^[a-f0-9]{16}[-_.a-zA-Z0-9]*$/.test(clean) || !fs.existsSync(file)) {
     return json(res, 404, { error: 'file not found' });
   }
-  res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Disposition': `inline; filename="${clean}"` });
+  const ctype = MIME[path.extname(clean).toLowerCase()] || 'application/octet-stream';
+  res.writeHead(200, { 'Content-Type': ctype, 'Content-Disposition': `inline; filename="${clean}"` });
   fs.createReadStream(file).pipe(res);
 }
 
@@ -352,12 +353,13 @@ async function handleApi(req, res, url) {
         let replyText, modelTag, modelMs, modelThought;
         const g = geminiWeb.resolveModel(modelName);
         const d = deepseekWeb.resolveModel(modelName);
+        const runtimeConfig = { ...CONFIG, uploads_dir: UPLOADS_DIR };
         if (modelName === 'local' || CONFIG.provider === 'local') {
           replyText = botReply(content, attachments);
           modelTag = 'local';
         } else if (!g.error) {
           try {
-            const r = await geminiWeb.chat(fresh.messages, modelName, CONFIG);
+            const r = await geminiWeb.chat(fresh.messages, modelName, runtimeConfig);
             replyText = r.text;
             modelTag = 'gemini-web:' + modelName;
             modelMs = r.ms;
@@ -371,7 +373,7 @@ async function handleApi(req, res, url) {
           }
         } else if (!d.error) {
           try {
-            const r = await deepseekWeb.chat(fresh.messages, modelName, CONFIG);
+            const r = await deepseekWeb.chat(fresh.messages, modelName, runtimeConfig);
             replyText = r.text;
             modelTag = 'deepseek-web:' + modelName;
             modelMs = r.ms;
@@ -605,7 +607,7 @@ const server = http.createServer(async (req, res) => {
   });
   try {
     if (url.pathname === '/favicon.ico' || url.pathname === '/favicon.svg') {
-      res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'public, max-age=86400' });
+      res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'no-cache, max-age=0' });
       return res.end(FAVICON_SVG);
     }
     if (url.pathname.startsWith('/api/')) return await handleApi(req, res, url);

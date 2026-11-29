@@ -142,13 +142,63 @@ function dropDsSession(ourSid) {
   }
 }
 
-function foldPrompt(messages, historyLimit) {
+const TEXT_EXTS = new Set([
+  '.txt', '.md', '.markdown', '.json', '.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs',
+  '.py', '.html', '.htm', '.css', '.scss', '.sass', '.less', '.c', '.cpp', '.cc',
+  '.h', '.hpp', '.cs', '.java', '.go', '.rs', '.php', '.rb', '.sh', '.bash', '.zsh',
+  '.ps1', '.bat', '.cmd', '.yaml', '.yml', '.xml', '.toml', '.ini', '.cfg', '.conf',
+  '.env', '.sql', '.csv', '.tsv', '.log', '.diff', '.patch', '.r', '.swift', '.kt',
+  '.kts', '.dart', '.lua', '.vue', '.svelte', '.tex', '.proto', '.graphql', '.svg'
+]);
+
+function getCodeLang(ext) {
+  const map = {
+    '.js': 'javascript', '.jsx': 'javascript', '.ts': 'typescript', '.tsx': 'typescript',
+    '.py': 'python', '.html': 'html', '.htm': 'html', '.css': 'css', '.json': 'json',
+    '.md': 'markdown', '.sh': 'bash', '.bash': 'bash', '.c': 'c', '.cpp': 'cpp',
+    '.cs': 'csharp', '.java': 'java', '.go': 'go', '.rs': 'rust', '.php': 'php',
+    '.rb': 'ruby', '.sql': 'sql', '.yaml': 'yaml', '.yml': 'yaml', '.xml': 'xml',
+    '.svg': 'xml', '.proto': 'protobuf', '.graphql': 'graphql', '.sql': 'sql'
+  };
+  return map[ext.toLowerCase()] || '';
+}
+
+function foldPrompt(messages, historyLimit, uploadsDir) {
   const items = (messages || []).slice(-(historyLimit || 30));
   const parts = [];
+  const baseUploads = uploadsDir || path.join(__dirname, '..', 'uploads');
   for (const m of items) {
     const content = (m.content || '').trim();
-    const files = (m.attachments || []).map((a) => a.name).filter(Boolean);
-    const suffix = files.length ? `\n[Attached files: ${files.join(', ')}]` : '';
+    let fileEmbeds = '';
+    const fileSummary = [];
+
+    for (const a of (m.attachments || [])) {
+      if (!a || !a.name) continue;
+      fileSummary.push(a.name);
+      const storedName = path.basename(a.url || a.stored || '');
+      const filePath = path.join(baseUploads, storedName);
+      if (fs.existsSync(filePath)) {
+        const ext = path.extname(a.name).toLowerCase();
+        if (TEXT_EXTS.has(ext)) {
+          try {
+            const stat = fs.statSync(filePath);
+            if (stat.size <= 2 * 1024 * 1024) {
+              const fileContent = fs.readFileSync(filePath, 'utf8');
+              const lang = getCodeLang(ext);
+              fileEmbeds += `\n\n[Attached File: ${a.name}]\n\`\`\`${lang}\n${fileContent}\n\`\`\``;
+            } else {
+              fileEmbeds += `\n\n[Attached File: ${a.name} (File size: ${(stat.size / 1024 / 1024).toFixed(1)}MB, exceeds inline limit)]`;
+            }
+          } catch {}
+        } else if (['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp'].includes(ext)) {
+          fileEmbeds += `\n\n[Attached Image: ${a.name} — Note: DeepSeek is a pure text/reasoning engine. To analyze images or audio, please select a Gemini model from the topbar.]`;
+        } else if (['.mp3', '.wav', '.ogg', '.m4a', '.aac', '.flac'].includes(ext)) {
+          fileEmbeds += `\n\n[Attached Audio: ${a.name} — Note: DeepSeek is a pure text/reasoning engine. To transcribe or analyze audio, please select a Gemini model with an AI Studio key.]`;
+        }
+      }
+    }
+
+    const suffix = fileEmbeds || (fileSummary.length ? `\n[Attached files: ${fileSummary.join(', ')}]` : '');
     if (!content && !suffix) continue;
     parts.push(m.role === 'assistant' ? `[Assistant]: ${content}${suffix}` : `${content}${suffix}`);
   }
@@ -306,7 +356,7 @@ async function chat(messages, modelName, config, log) {
     e.code = 'NOT_CONFIGURED';
     throw e;
   }
-  const prompt = foldPrompt(messages, config.history_limit);
+  const prompt = foldPrompt(messages, config.history_limit, config.uploads_dir);
   if (!prompt.trim()) throw new Error('empty prompt');
 
   const nameLower = String(modelName || '').toLowerCase();

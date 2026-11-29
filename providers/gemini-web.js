@@ -174,8 +174,106 @@ function refreshDynamicModels(config) {
   ];
 }
 
-/* Fold session history into a single-turn prompt */
-function buildPrompt(messages, historyLimit, systemPrompt, modelName) {
+const TEXT_EXTS = new Set([
+  '.txt', '.md', '.markdown', '.json', '.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs',
+  '.py', '.html', '.htm', '.css', '.scss', '.sass', '.less', '.c', '.cpp', '.cc',
+  '.h', '.hpp', '.cs', '.java', '.go', '.rs', '.php', '.rb', '.sh', '.bash', '.zsh',
+  '.ps1', '.bat', '.cmd', '.yaml', '.yml', '.xml', '.toml', '.ini', '.cfg', '.conf',
+  '.env', '.sql', '.csv', '.tsv', '.log', '.diff', '.patch', '.r', '.swift', '.kt',
+  '.kts', '.dart', '.lua', '.vue', '.svelte', '.tex', '.proto', '.graphql', '.svg'
+]);
+const AUDIO_EXTS = new Set(['.mp3', '.wav', '.ogg', '.m4a', '.aac', '.flac', '.webm', '.opus', '.wma']);
+const IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp']);
+
+function getCodeLang(ext) {
+  const map = {
+    '.js': 'javascript', '.jsx': 'javascript', '.ts': 'typescript', '.tsx': 'typescript',
+    '.py': 'python', '.html': 'html', '.htm': 'html', '.css': 'css', '.json': 'json',
+    '.md': 'markdown', '.sh': 'bash', '.bash': 'bash', '.c': 'c', '.cpp': 'cpp',
+    '.cs': 'csharp', '.java': 'java', '.go': 'go', '.rs': 'rust', '.php': 'php',
+    '.rb': 'ruby', '.sql': 'sql', '.yaml': 'yaml', '.yml': 'yaml', '.xml': 'xml',
+    '.svg': 'xml', '.proto': 'protobuf', '.graphql': 'graphql', '.sql': 'sql'
+  };
+  return map[ext.toLowerCase()] || '';
+}
+
+function getMimeType(fileName) {
+  const ext = path.extname(fileName || '').toLowerCase();
+  const map = {
+    '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
+    '.webp': 'image/webp', '.gif': 'image/gif', '.bmp': 'image/bmp',
+    '.mp3': 'audio/mp3', '.wav': 'audio/wav', '.ogg': 'audio/ogg',
+    '.m4a': 'audio/m4a', '.aac': 'audio/aac', '.flac': 'audio/flac',
+    '.pdf': 'application/pdf'
+  };
+  return map[ext] || 'application/octet-stream';
+}
+
+function uploadImageToGeminiWeb(fileBuffer, fileName, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    const headers = {
+      'authority': 'content-push.googleapis.com',
+      'accept': '*/*',
+      'authorization': 'Basic c2F2ZXM6cyNMdGhlNmxzd2F2b0RsN3J1d1U=',
+      'content-type': 'application/x-www-form-urlencoded;charset=UTF-8',
+      'origin': 'https://gemini.google.com',
+      'push-id': 'feeds/mcudyrk2a4khkz',
+      'referer': 'https://gemini.google.com/',
+      'x-goog-upload-command': 'start',
+      'x-goog-upload-protocol': 'resumable',
+      'x-tenant-id': 'bard-storage'
+    };
+
+    const req = https.request('https://content-push.googleapis.com/upload/', {
+      method: 'POST',
+      headers
+    }, (res) => {
+      const uploadUrl = res.headers['x-goog-upload-url'];
+      if (!uploadUrl) {
+        return reject(new Error('Failed to initiate Gemini image upload: HTTP ' + res.statusCode));
+      }
+      try {
+        const parsedUrl = new URL(uploadUrl);
+        const upReq = https.request({
+          hostname: parsedUrl.hostname,
+          path: parsedUrl.pathname + parsedUrl.search,
+          method: 'POST',
+          headers: {
+            'authority': 'content-push.googleapis.com',
+            'x-goog-upload-command': 'upload, finalize',
+            'x-goog-upload-offset': '0',
+            'x-tenant-id': 'bard-storage',
+            'content-length': fileBuffer.length
+          }
+        }, (upRes) => {
+          let body = '';
+          upRes.on('data', (c) => (body += c));
+          upRes.on('end', () => {
+            const blobPath = body.trim();
+            if (blobPath.startsWith('/contrib_service/')) {
+              resolve(blobPath);
+            } else {
+              reject(new Error('Gemini image upload returned unexpected response: ' + blobPath.slice(0, 100)));
+            }
+          });
+        });
+        upReq.on('error', reject);
+        upReq.setTimeout(timeoutMs || 30000, () => upReq.destroy(new Error('Image upload finalize timeout')));
+        upReq.write(fileBuffer);
+        upReq.end();
+      } catch (err) {
+        reject(err);
+      }
+    });
+
+    req.on('error', reject);
+    req.setTimeout(timeoutMs || 15000, () => req.destroy(new Error('Image upload init timeout')));
+    req.end();
+  });
+}
+
+/* Fold session history into a single-turn prompt with full file attachment content */
+function buildPrompt(messages, historyLimit, systemPrompt, modelName, uploadsDir) {
   const items = (messages || []).slice(-(historyLimit || 30));
   const parts = [];
   let sys = (systemPrompt && systemPrompt.trim()) || '';
@@ -187,8 +285,34 @@ function buildPrompt(messages, historyLimit, systemPrompt, modelName) {
   }
   for (const m of items) {
     const content = (m.content || '').trim();
-    const files = (m.attachments || []).map((a) => a.name).filter(Boolean);
-    const suffix = files.length ? `\n[Attached files: ${files.join(', ')}]` : '';
+    let fileEmbeds = '';
+    const fileSummary = [];
+
+    for (const a of (m.attachments || [])) {
+      if (!a || !a.name) continue;
+      fileSummary.push(a.name);
+      const storedName = path.basename(a.url || a.stored || '');
+      const filePath = uploadsDir ? path.join(uploadsDir, storedName) : path.join(__dirname, '..', 'uploads', storedName);
+      if (fs.existsSync(filePath)) {
+        const ext = path.extname(a.name).toLowerCase();
+        if (TEXT_EXTS.has(ext)) {
+          try {
+            const stat = fs.statSync(filePath);
+            if (stat.size <= 2 * 1024 * 1024) {
+              const fileContent = fs.readFileSync(filePath, 'utf8');
+              const lang = getCodeLang(ext);
+              fileEmbeds += `\n\n[Attached File: ${a.name}]\n\`\`\`${lang}\n${fileContent}\n\`\`\``;
+            } else {
+              fileEmbeds += `\n\n[Attached File: ${a.name} (File size: ${(stat.size / 1024 / 1024).toFixed(1)}MB, exceeds inline limit)]`;
+            }
+          } catch {}
+        } else if (AUDIO_EXTS.has(ext)) {
+          fileEmbeds += `\n\n[Attached Audio: ${a.name} — Tip: Native audio processing is enabled with a Google AI Studio API key in Settings.]`;
+        }
+      }
+    }
+
+    const suffix = fileEmbeds || (fileSummary.length ? `\n[Attached files: ${fileSummary.join(', ')}]` : '');
     if (!content && !suffix) continue;
     if (m.role === 'assistant') parts.push(`[Assistant]: ${content}${suffix}`);
     else if (m.role === 'system') parts.push(`[System instruction]: ${content}`);
@@ -238,9 +362,12 @@ function extractResponseText(raw) {
   return cleanText(final);
 }
 
-function buildBody(prompt) {
+function buildBody(prompt, imageBlobs) {
   const inner = new Array(80).fill(null);
-  inner[0] = [prompt, 0, null, null, null, null, 0];
+  const imagesArray = Array.isArray(imageBlobs) && imageBlobs.length
+    ? imageBlobs.map((b) => [[b.blobPath, 1], b.name || 'image.png'])
+    : null;
+  inner[0] = [prompt, 0, null, imagesArray, null, null, 0];
   inner[1] = ['en'];
   inner[2] = ['', '', '', null, null, null, null, null, null, ''];
   inner[6] = [0];
@@ -263,14 +390,18 @@ function formatCookieHeader(cookies) {
   if (!cookies || !cookies.trim()) return '';
   let c = cookies.trim();
   if (!c.includes('=')) {
-    return `__Secure-1PSID=${c}`;
+    c = `__Secure-1PSID=${c}`;
   }
+  // Ensure __Secure-1PSID always ends with the required dot '.'
+  c = c.replace(/(__Secure-1PSID=g\.[^;\s]+)/g, (match) => {
+    return match.endsWith('.') ? match : match + '.';
+  });
   return c;
 }
 
-function postOnce(prompt, mode, think, bl, timeoutMs, cookies, snlm0e) {
+function postOnce(prompt, mode, think, bl, timeoutMs, cookies, snlm0e, imageBlobs) {
   return new Promise((resolve, reject) => {
-    const inner = buildBody(prompt);
+    const inner = buildBody(prompt, imageBlobs);
     inner[17] = [[think]];
     inner[79] = mode;
     const outer = [null, JSON.stringify(inner)];
@@ -304,13 +435,17 @@ function postOnce(prompt, mode, think, bl, timeoutMs, cookies, snlm0e) {
         let data = '';
         res.on('data', (c) => (data += c));
         res.on('end', () => {
-          if (res.statusCode === 405) {
-            const e = new Error('upstream HTTP 405 (stale BL?)');
-            e.code = 'HTTP_405';
+          if (res.statusCode === 405 || res.statusCode === 400) {
+            const e = new Error(`upstream HTTP ${res.statusCode} (stale BL or XSRF?)`);
+            e.code = 'HTTP_' + res.statusCode;
+            e.body = data;
             return reject(e);
           }
           if (res.statusCode < 200 || res.statusCode >= 300) {
-            return reject(new Error(`upstream HTTP ${res.statusCode}`));
+            const err = new Error(`upstream HTTP ${res.statusCode}`);
+            err.code = 'HTTP_' + res.statusCode;
+            err.body = data;
+            return reject(err);
           }
           resolve(data);
         });
@@ -358,7 +493,7 @@ function fetchSnlm0eAndBl(cookies, timeoutMs) {
   });
 }
 
-/* Official Google AI Studio API fallback if user provides an API key */
+/* Official Google AI Studio API fallback with full Multimodal (Image, Audio, PDF, Code) support */
 function callOfficialGeminiApi(messages, modelName, apiKey, config) {
   return new Promise((resolve, reject) => {
     let apiModel = 'gemini-2.0-flash';
@@ -371,10 +506,45 @@ function callOfficialGeminiApi(messages, modelName, apiKey, config) {
       apiModel = 'gemini-2.0-flash';
     }
 
-    const contents = (messages || []).map((msg) => ({
-      role: msg.role === 'assistant' ? 'model' : 'user',
-      parts: [{ text: msg.content || '' }]
-    }));
+    const uploadsDir = (config && config.uploads_dir) || path.join(__dirname, '..', 'uploads');
+
+    const contents = (messages || []).map((msg) => {
+      const role = msg.role === 'assistant' ? 'model' : 'user';
+      const parts = [];
+      if (msg.content && msg.content.trim()) {
+        parts.push({ text: msg.content.trim() });
+      }
+      for (const a of (msg.attachments || [])) {
+        if (!a || !a.name) continue;
+        const storedName = path.basename(a.url || a.stored || '');
+        const filePath = path.join(uploadsDir, storedName);
+        if (fs.existsSync(filePath)) {
+          const ext = path.extname(a.name).toLowerCase();
+          const mime = getMimeType(a.name);
+          if (IMAGE_EXTS.has(ext) || AUDIO_EXTS.has(ext) || ext === '.pdf') {
+            try {
+              const buf = fs.readFileSync(filePath);
+              parts.push({
+                inlineData: {
+                  mimeType: mime,
+                  data: buf.toString('base64')
+                }
+              });
+            } catch {}
+          } else if (TEXT_EXTS.has(ext)) {
+            try {
+              const textContent = fs.readFileSync(filePath, 'utf8');
+              const lang = getCodeLang(ext);
+              parts.push({
+                text: `[Attached File: ${a.name}]\n\`\`\`${lang}\n${textContent}\n\`\`\``
+              });
+            } catch {}
+          }
+        }
+      }
+      if (!parts.length) parts.push({ text: ' ' });
+      return { role, parts };
+    });
 
     const bodyObj = { contents };
     if (config && config.system_prompt && config.system_prompt.trim()) {
@@ -455,7 +625,8 @@ async function chat(messages, modelName, config, log) {
 }
 
 async function chatWithMode(messages, mode, think, config, log, modelName) {
-  const prompt = buildPrompt(messages, config.history_limit, config.system_prompt, modelName);
+  const uploadsDir = (config && config.uploads_dir) || path.join(__dirname, '..', 'uploads');
+  const prompt = buildPrompt(messages, config.history_limit, config.system_prompt, modelName, uploadsDir);
   if (!prompt.trim()) throw new Error('empty prompt');
 
   const attempts = config.retry_attempts || 3;
@@ -463,6 +634,29 @@ async function chatWithMode(messages, mode, think, config, log, modelName) {
   const timeoutMs = (config.request_timeout_sec || 60) * 1000;
   let bl = config.gemini_bl;
   let lastErr = null;
+
+  // Extract any image attachments from the latest user message
+  const lastUserMsg = [...(messages || [])].reverse().find((m) => m.role === 'user');
+  const imageBlobs = [];
+  if (lastUserMsg && Array.isArray(lastUserMsg.attachments)) {
+    for (const a of lastUserMsg.attachments) {
+      if (!a || !a.name) continue;
+      const ext = path.extname(a.name).toLowerCase();
+      if (IMAGE_EXTS.has(ext)) {
+        const storedName = path.basename(a.url || a.stored || '');
+        const filePath = path.join(uploadsDir, storedName);
+        if (fs.existsSync(filePath)) {
+          try {
+            const buf = fs.readFileSync(filePath);
+            const blobPath = await uploadImageToGeminiWeb(buf, a.name, timeoutMs);
+            if (blobPath) imageBlobs.push({ blobPath, name: a.name });
+          } catch (e) {
+            if (log) log(`Image upload warning for ${a.name}: ${e.message}`);
+          }
+        }
+      }
+    }
+  }
 
   const cookies = (config && config.gemini_cookies) ? String(config.gemini_cookies).trim() : '';
   let snlm0e = cachedSnlm0e;
@@ -483,16 +677,27 @@ async function chatWithMode(messages, mode, think, config, log, modelName) {
   const t0 = Date.now();
   for (let i = 0; i < attempts; i++) {
     try {
-      const raw = await postOnce(prompt, mode, think, bl, timeoutMs, cookies, snlm0e);
+      const raw = await postOnce(prompt, mode, think, bl, timeoutMs, cookies, snlm0e, imageBlobs);
       const text = extractResponseText(raw);
       if (!text) throw new Error('empty upstream response');
       return { text, ms: Date.now() - t0 };
     } catch (e) {
       lastErr = e;
-      if (e.code === 'HTTP_405') {
+      if (e.body) {
+        const xsrfMatch = e.body.match(/\["xsrf","([^"]+)"\]/);
+        if (xsrfMatch) {
+          snlm0e = xsrfMatch[1];
+          cachedSnlm0e = snlm0e;
+          cachedSnlm0eTime = Date.now();
+          if (log) log(`Google Gemini XSRF token auto-acquired: ${snlm0e.slice(0, 15)}...`);
+          continue;
+        }
+      }
+      if (e.code === 'HTTP_405' || e.code === 'HTTP_400' || (e.message && e.message.includes('400'))) {
         const freshMeta = await fetchSnlm0eAndBl(cookies, 15000);
         if (freshMeta && freshMeta.bl && freshMeta.bl !== bl) {
           bl = freshMeta.bl;
+          if (config) config.gemini_bl = bl;
           if (log) log(`gemini-web BL refreshed: ${bl}`);
         }
         if (freshMeta && freshMeta.snlm0e) {
